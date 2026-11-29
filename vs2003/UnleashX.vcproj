@@ -751,6 +751,11 @@
 					<Tool Name="VCCLCompilerTool" ObjectFile="$(IntDir)/src_system_XbePatch.obj"/>
 				</FileConfiguration>
 			</File>
+			<File RelativePath="..\src\system\XbePatchFiles.cpp">
+				<FileConfiguration Name="Release|Xbox">
+					<Tool Name="VCCLCompilerTool" ObjectFile="$(IntDir)/src_system_XbePatchFiles.obj"/>
+				</FileConfiguration>
+			</File>
 			<File RelativePath="..\src\system\XipArchive.cpp">
 				<FileConfiguration Name="Release|Xbox">
 					<Tool Name="VCCLCompilerTool" ObjectFile="$(IntDir)/src_system_XipArchive.obj"/>
@@ -765,6 +770,7 @@
 			<File RelativePath="..\src\system\XBMemUnit.h"/>
 			<File RelativePath="..\src\system\XSettings.h"/>
 			<File RelativePath="..\src\system\XbeLaunch.h"/>
+			<File RelativePath="..\src\system\XbePatchFiles.h"/>
 			<File RelativePath="..\src\system\XipArchive.h"/>
 		</Filter>
 		<Filter Name="src\thirdparty">

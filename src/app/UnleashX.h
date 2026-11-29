@@ -233,6 +233,9 @@ BOOL LaunchXbe(const char *path, const char *name, int region, const char *args)
 // (Not in the original.) The test script's input action for this frame, or
 // 0; it runs only from a disc with D:\uxtest\script.txt. (TestScript.cpp)
 int TestScriptFrame();
+// Opens the file manager (at path, an Xbox folder, unless empty), as the
+// FileManager menu action does. (MenuActions.cpp)
+void OpenFileManagerAt(CUnleashX *app, const char *path);
 // Each frame's cost in counter ticks, for the script's 'perf'. (TestScript.cpp)
 void AddFrameCost(LONGLONG moveTicks, LONGLONG renderTicks, LONGLONG frequency);
 // The skin's loading screen before path starts: its preview video, or the

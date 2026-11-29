@@ -10,6 +10,12 @@
 //                               screen, then the handover); the script goes
 //                               on when the dash starts again
 //   log <text>                  a line in the log
+//   filemanager <folder>        open the file manager at that folder
+//   write <path> [text]         make a file (folders too) holding the text
+//   remove <path>               delete a file
+//   listed <name> [ms]          the active file manager pane lists the name
+//                               within that time (3000), else fail
+//   unlisted <name> [ms]        ... no longer lists it
 //   end                         "PASS" in the log, then power off
 //
 // Blank lines and lines starting with '#' are skipped. What happens goes to
@@ -27,6 +33,7 @@
 #include <vector>
 
 #include "../common/FileUtil.h"
+#include "../filemgr/FileManager.h"
 #include "../common/StrUtil.h"
 #include "../input/Gamepad.h"
 #include "../settings/AppSettings.h"
@@ -229,6 +236,67 @@ int TestScriptFrame()
 			}
 			Next();
 			continue;
+		}
+		if (command == "filemanager")
+		{
+			TestLog("file manager at %s", rest.c_str());
+			OpenFileManagerAt(g_pApp, rest.c_str());
+			Next();
+			return 0;
+		}
+		if (command == "write" || command == "remove")
+		{
+			std::string path = rest, text;
+			size_t gap = rest.find(' ');
+			if (command == "write" && gap != std::string::npos)
+			{
+				path = rest.substr(0, gap);
+				text = rest.substr(gap + 1);
+			}
+			BOOL done;
+			if (command == "write")
+			{
+				size_t slash = path.rfind('\\');
+				if (slash != std::string::npos)
+					CreateDirectoryTree(path.substr(0, slash).c_str());
+				done = WriteTextFile(path.c_str(), text.c_str(), FALSE);
+			}
+			else
+				done = DeleteFileA(path.c_str());
+			TestLog("%s %s: %s", command.c_str(), path.c_str(), done ? "done" : "FAILED");
+			if (!done)
+			{
+				Fail("couldn't change the file");
+				return 0;
+			}
+			Next();
+			continue;
+		}
+		if (command == "listed" || command == "unlisted")
+		{
+			char name[260] = {0};
+			int limit = 3000;
+			sscanf(rest.c_str(), "%259s %d", name, &limit);
+			BOOL want = command == "listed";
+			BOOL found = FALSE;
+			CFileManager *fm = g_pApp->m_pFileManager;
+			IFileFolder *pane = fm != NULL ? fm->ActivePane() : NULL;
+			if (pane != NULL && pane->m_bListed)
+			{
+				for (size_t i = 0; i < pane->m_items.size(); i++)
+					if (StrCmpNoCase(pane->m_items[i]->GetName().c_str(), name) == 0)
+						found = TRUE;
+				if (found == want)
+				{
+					TestLog("%s %s after %lu ms", want ? "listed" : "unlisted", name, (unsigned long)elapsed);
+					Next();
+					continue;
+				}
+			}
+			if (elapsed < (DWORD)limit)
+				return 0;
+			Fail(want ? "the pane doesn't list it" : "the pane still lists it");
+			return 0;
 		}
 		if (command == "wait")
 		{

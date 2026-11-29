@@ -72,6 +72,9 @@ enum FileManagerMenu
 	FMMENU_OPEN_TEXT = 23,
 	FMMENU_FORMAT = 25,
 	FMMENU_FTP = 27,
+	// (Not in the original: XBMC4Gamers' patching, XbePatchFiles.h.)
+	FMMENU_FLICKER_PATCH = 30,   // an XBE: write its x_ffp.xbe
+	FMMENU_APPLY_PATCH = 31,     // a .pf file: apply it to the game
 };
 
 // vtable 0x0024AB98 (only the deleting destructor), 0x8F0 bytes.

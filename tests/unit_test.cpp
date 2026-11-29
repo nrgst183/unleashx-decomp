@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include "../src/common/Base64.h"
 #include "../src/common/FileUtil.h"
@@ -15,6 +16,7 @@
 #include "../src/render/Draw.h"
 #include "../src/settings/AppSettings.h"
 #include "../src/system/SystemInfo.h"
+#include "../src/system/XbePatchFiles.h"
 #include "../src/thirdparty/Md5.h"
 
 #ifdef main
@@ -447,6 +449,153 @@ static void TestFatxNames()
 	CHECK(spaced.size() <= 42 && spaced.find(" .") == std::string::npos);
 }
 
+// --- XBE patching (XbePatchFiles) ----------------------------------------
+
+static std::vector<unsigned char> ReadBytes(const char *path)
+{
+	std::vector<unsigned char> data;
+	FILE *file = fopen(path, "rb");
+	if (file == NULL)
+		return data;
+	unsigned char buffer[4096];
+	size_t n;
+	while ((n = fread(buffer, 1, sizeof(buffer), file)) != 0)
+		data.insert(data.end(), buffer, buffer + n);
+	fclose(file);
+	return data;
+}
+
+static void WriteBytes(const char *path, const std::vector<unsigned char> &data)
+{
+	FILE *file = fopen(path, "wb");
+	if (file == NULL)
+		return;
+	fwrite(&data[0], 1, data.size(), file);
+	fclose(file);
+}
+
+static void PutDword(std::vector<unsigned char> &data, size_t at, unsigned value)
+{
+	for (int i = 0; i < 4; i++)
+		data[at + i] = (unsigned char)(value >> (i * 8));
+}
+
+static void PutBytes(std::vector<unsigned char> &data, size_t at, const char *hex)
+{
+	for (size_t i = 0; hex[i * 2] != 0; i++)
+	{
+		unsigned value;
+		sscanf(hex + i * 2, "%2x", &value);
+		data[at + i] = (unsigned char)value;
+	}
+}
+
+static bool HasBytes(const std::vector<unsigned char> &data, size_t at, const char *hex)
+{
+	std::vector<unsigned char> expected(strlen(hex) / 2 + at, 0);
+	PutBytes(expected, at, hex);
+	return data.size() >= expected.size() && memcmp(&data[at], &expected[at], expected.size() - at) == 0;
+}
+
+// A made-up XBE: the base at 0x10000, the certificate at 0x200 (not at the
+// image header's size), title ID 4D530004, region 1.
+static std::vector<unsigned char> MadeUpXbe()
+{
+	std::vector<unsigned char> xbe(0x1000, 0);
+	PutBytes(xbe, 0, "58424548");   // "XBEH"
+	PutDword(xbe, 0x104, 0x10000);
+	PutDword(xbe, 0x108, 0x178);    // (the image header's size: not where the certificate is)
+	PutDword(xbe, 0x118, 0x10200);
+	PutDword(xbe, 0x208, 0x4D530004);
+	PutDword(xbe, 0x2A0, 1);
+	return xbe;
+}
+
+static void TestXbePatching()
+{
+	const char *dir = "Z:\\uxunit";
+	CreateDirectoryTree(dir);
+	std::string xbePath = std::string(dir) + "\\default.xbe";
+
+	// The certificate as the header places it.
+	std::vector<unsigned char> xbe = MadeUpXbe();
+	WriteBytes(xbePath.c_str(), xbe);
+	CHECK(XbeCertificateOffset(xbePath.c_str()) == 0x200);
+	DWORD id = 0, region = 0;
+	CHECK(ReadXbeIds(xbePath.c_str(), &id, &region));
+	CHECK(id == 0x4D530004 && region == 1);
+	CHECK_STR(FlickerPatchedPath("E:\\Games\\x\\default.xbe"), "E:\\Games\\x\\default_ffp.xbe");
+
+	// Flicker filter, type 1: jz / push 0 / push 3 / push 0Bh / push esi /
+	// call. The jz goes, the 3 becomes the level.
+	std::string ffpPath = std::string(dir) + "\\default_ffp.xbe";
+	DeleteFileA(ffpPath.c_str());
+	CHECK(FlickerPatchXbe(xbePath.c_str(), ffpPath.c_str(), 5) == 0);   // nothing to patch: no copy
+	CHECK(!FileExists(ffpPath.c_str()));
+	PutBytes(xbe, 0x800 - 6, "74046A006A03");
+	PutBytes(xbe, 0x800, "6A0B56FF15");
+	WriteBytes(xbePath.c_str(), xbe);
+	CHECK(FlickerPatchXbe(xbePath.c_str(), ffpPath.c_str(), 5) == 1);
+	std::vector<unsigned char> patched = ReadBytes(ffpPath.c_str());
+	CHECK(patched.size() == xbe.size());
+	CHECK(HasBytes(patched, 0x800 - 6, "90906A006A05"));
+	CHECK(HasBytes(patched, 0x800, "6A0B56FF15"));
+	CHECK(ReadBytes(xbePath.c_str()) == xbe);   // the original left alone
+	// Type 2: jz / nop / push 0 / push esi / push 0Bh / push edi / call.
+	// The jz's room gets the push 0, the level goes where the 0 was.
+	std::vector<unsigned char> two = MadeUpXbe();
+	PutBytes(two, 0x800 - 6, "7405906A0056");
+	PutBytes(two, 0x800, "6A0B57FF15");
+	WriteBytes(xbePath.c_str(), two);
+	CHECK(FlickerPatchXbe(xbePath.c_str(), ffpPath.c_str(), 2) == 1);
+	patched = ReadBytes(ffpPath.c_str());
+	CHECK(HasBytes(patched, 0x800 - 6, "6A00906A0290"));
+	DeleteFileA(ffpPath.c_str());
+
+	// A patch file: copy, then change the copy; the original is kept.
+	xbe = MadeUpXbe();
+	PutBytes(xbe, 0x900, "AABBCCDD00AABBCCDD");
+	WriteBytes(xbePath.c_str(), xbe);
+	std::string wsPath = std::string(dir) + "\\defaultws.xbe";
+	DeleteFileA(wsPath.c_str());
+	std::string pfPath = std::string(dir) + "\\test.pf";
+	const char *pf = "# Title: Test Game\r\n# TitleID: 4d530004\r\n# Author: Me\r\n"
+	                 "CP|default.xbe|defaultws.xbe\r\n"
+	                 "HR|defaultws.xbe|1|AABBCCDD|11223344\r\n"
+	                 "OF|defaultws.xbe|16|CAFE\r\n"
+	                 "SM|defaultws.xbe|400001FF\r\n"
+	                 "SR|defaultws.xbe|80000007\r\n";
+	WriteTextFile(pfPath.c_str(), pf, FALSE);
+	SPatchFileInfo info;
+	std::string detail;
+	CHECK(ReadPatchFileInfo(pfPath.c_str(), &info));
+	CHECK_STR(info.title, "Test Game");
+	CHECK_STR(info.titleId, "4D530004");
+	CHECK(ApplyPatchFile(pfPath.c_str(), dir, &info, &detail) == PATCHFILE_APPLIED);
+	std::vector<unsigned char> ws = ReadBytes(wsPath.c_str());
+	CHECK(ws.size() == xbe.size());
+	CHECK(HasBytes(ws, 0x900, "1122334400AABBCCDD"));   // the first match only
+	CHECK(HasBytes(ws, 16, "CAFE"));
+	CHECK(HasBytes(ws, 0x200 + 0x9C, "FF010040"));      // at the real certificate
+	CHECK(HasBytes(ws, 0x200 + 0xA0, "07000080"));
+	CHECK(ReadBytes(xbePath.c_str()) == xbe);
+	// Again: the copy is there, so it's been applied.
+	CHECK(ApplyPatchFile(pfPath.c_str(), dir, &info, &detail) == PATCHFILE_ALREADY);
+	// Another game's patch isn't applied.
+	DeleteFileA(wsPath.c_str());
+	WriteTextFile(pfPath.c_str(), "# TitleID: 41560017\r\nCP|default.xbe|defaultws.xbe\r\n", FALSE);
+	CHECK(ApplyPatchFile(pfPath.c_str(), dir, &info, &detail) == PATCHFILE_WRONG_GAME);
+	CHECK_STR(info.found, "4D530004");
+	CHECK(!FileExists(wsPath.c_str()));
+	// MULTI fits any game; RN and RM.
+	WriteTextFile(pfPath.c_str(), "# TitleID: MULTI\r\nCP|default.xbe|a.xbe\r\nRN|a.xbe|b.xbe\r\nRM|b.xbe\r\n", FALSE);
+	CHECK(ApplyPatchFile(pfPath.c_str(), dir, &info, &detail) == PATCHFILE_APPLIED);
+	CHECK(!FileExists((std::string(dir) + "\\a.xbe").c_str()) && !FileExists((std::string(dir) + "\\b.xbe").c_str()));
+
+	DeleteFileA(pfPath.c_str());
+	DeleteFileA(xbePath.c_str());
+}
+
 int main()
 {
 	g_pSettings = CAppSettings::GetInstance();
@@ -456,6 +605,7 @@ int main()
 	TestScaling();
 	TestFrameTime();
 	TestFatxNames();
+	TestXbePatching();
 	printf("unit_test: %d checks, %d failed\n", s_checks, s_failures);
 	return s_failures == 0 ? 0 : 1;
 }

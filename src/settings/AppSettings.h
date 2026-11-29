@@ -244,6 +244,10 @@ struct SPreferences
 	BOOL m_bAutoPatch;                  // +0x1D8
 	BOOL m_bAbortOnError;               // +0x1DC
 	std::string m_strDefaultFolder;     // +0x1E0
+	// (Not in the original.) <AutoFlickerPatch>: games launch from a copy
+	// with the dashboard's flicker filter (XbePatchFiles.h), as XBMC4Gamers'
+	// "auto flicker filter patch". Off by default.
+	BOOL m_bAutoFlickerPatch;
 };
 
 // vtable 0x0025A0E8, size 0x191C

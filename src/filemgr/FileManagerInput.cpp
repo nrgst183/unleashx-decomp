@@ -18,6 +18,8 @@
 #include "../system/Drives.h"
 #include "../system/FileOps.h"
 #include "../system/Storage.h"
+#include "../settings/AppSettings.h"
+#include "../system/XbePatchFiles.h"
 #include "../system/SystemInfo.h"
 #include "../ui/Language.h"
 #include "../ui/Menu.h"
@@ -441,6 +443,10 @@ void CFileManager::ShowMenu(IFileFolder *pane)
 	BOOL xbe = pane->m_pCurrent != NULL && pane->m_pCurrent->m_nType == ITEM_XBE;
 	m_menu.SetOptionEnabled(FMMENU_PATCH_XBE, xbe);
 	m_menu.SetOptionEnabled(FMMENU_RENAME_XBE_TITLE, xbe);
+	m_menu.SetOptionEnabled(FMMENU_FLICKER_PATCH, xbe);
+	m_menu.SetOptionEnabled(FMMENU_APPLY_PATCH, pane->m_pCurrent != NULL && !pane->m_pCurrent->m_bFolder &&
+	                                                pane->m_pCurrent->m_pszExtension != NULL &&
+	                                                StrCmpNoCase(pane->m_pCurrent->m_pszExtension, "pf") == 0);
 	m_menu.SetOptionEnabled(FMMENU_OPEN_TEXT, pane->m_pCurrent != NULL && !pane->m_pCurrent->m_bParent &&
 	                                              !pane->m_pCurrent->m_bFolder);
 	m_menu.SetOptionEnabled(FMMENU_FTP, IsEthernetLinkUp() && IsNetworkReady());
@@ -683,6 +689,69 @@ void CFileManager::OnMenu(IFileFolder *pane)
 			break;
 		}
 		ShowMessage(GetStringA(STR_MSG_XBEPATCH_SUCCESS), GetString(STR_SUCCESS), MSGBOX_BUTTONS_OK);
+		break;
+	}
+
+	case FMMENU_FLICKER_PATCH:
+	{
+		// (Not in the original.) The XBE with the dashboard's flicker filter,
+		// written next to it as x_ffp.xbe.
+		if (pane->m_pCurrent == NULL || pane->m_pCurrent->m_bParent)
+			break;
+		std::string path = FolderOf(pane);
+		path.append(pane->m_pCurrent->GetName());
+		std::string message;
+		if (StrCmpNoCase(StrLeft(path, 2), "D:") == 0)
+		{
+			ShowMessage("The patched copy can't be written to the disc. Copy the game to the hard disk first.",
+			            GetString(STR_ERROR), MSGBOX_BUTTONS_OK);
+			break;
+		}
+		std::string patched = FlickerPatchedPath(path.c_str());
+		int level = CAppSettings::GetInstance()->m_video.m_nFilterLevel;
+		int places = FlickerPatchXbe(path.c_str(), patched.c_str(), level);
+		if (places < 0)
+		{
+			ShowMessage("The patched copy couldn't be written.", GetString(STR_ERROR), MSGBOX_BUTTONS_OK);
+			break;
+		}
+		if (places == 0)
+		{
+			ShowMessage("Nothing to patch: a homebrew XBE, one patched before, or a game that doesn't set "
+			            "the flicker filter.", GetString(STR_ERROR), MSGBOX_BUTTONS_OK);
+			break;
+		}
+		size_t slash = patched.rfind('\\');
+		StrFormat(message, "Wrote %s with flicker filter %d (%d place%s patched).",
+		          patched.substr(slash == std::string::npos ? 0 : slash + 1).c_str(), level, places,
+		          places == 1 ? "" : "s");
+		ShowMessage(message.c_str(), GetString(STR_SUCCESS), MSGBOX_BUTTONS_OK);
+		break;
+	}
+
+	case FMMENU_APPLY_PATCH:
+	{
+		// (Not in the original.) An XBMC4Gamers patch file, applied to the
+		// game in the other pane's folder (or, when that pane is in Root,
+		// the patch file's own folder).
+		if (pane->m_pCurrent == NULL || pane->m_pCurrent->m_bParent)
+			break;
+		std::string patch = FolderOf(pane);
+		patch.append(pane->m_pCurrent->GetName());
+		IFileFolder *other = OtherPane();
+		std::string folder = other->m_strPath.size() >= 2 ? FolderOf(other) : FolderOf(pane);
+		SPatchFileInfo info;
+		std::string detail, message;
+		int result = ApplyPatchFile(patch.c_str(), folder.c_str(), &info, &detail);
+		StrFormat(message, "%s (by %s, for %s)\nFolder: %s\n%s", info.title.c_str(), info.author.c_str(),
+		          info.titleId.c_str(), folder.c_str(), detail.c_str());
+		ShowMessage(message.c_str(), result == PATCHFILE_APPLIED ? GetString(STR_SUCCESS) : GetString(STR_ERROR),
+		            MSGBOX_BUTTONS_OK);
+		if (result == PATCHFILE_APPLIED)
+		{
+			m_panes[0].Reload();
+			m_panes[1].Reload();
+		}
 		break;
 	}
 

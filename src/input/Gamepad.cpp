@@ -452,6 +452,16 @@ void UpdateGamepads(CXBApplicationEx *app)
 			app->m_defaultIR.dwPort = port;
 		}
 	}
+	// (Fix: two pads pushed the same way added up past 1, which the menus
+	// don't take as all the way.)
+	float *sticks[4] = {&merged.fX1, &merged.fY1, &merged.fX2, &merged.fY2};
+	for (int i = 0; i < 4; i++)
+	{
+		if (*sticks[i] > 1.0f)
+			*sticks[i] = 1.0f;
+		else if (*sticks[i] < -1.0f)
+			*sticks[i] = -1.0f;
+	}
 	merged.sThumbLX = thumbLX;
 	merged.sThumbLY = thumbLY;
 	merged.sThumbRX = thumbRX;

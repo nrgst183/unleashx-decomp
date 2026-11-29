@@ -1,0 +1,12 @@
+# The file manager shows files that appear or go away by themselves
+# (tools/xemu_test.py tests/xemu/filewatch.txt).
+wait 5000
+write E:\uxtest\watch\keep.txt kept
+filemanager E:\uxtest\watch
+listed keep.txt
+write E:\uxtest\watch\new.txt hello
+listed new.txt 5000
+remove E:\uxtest\watch\new.txt
+unlisted new.txt 5000
+remove E:\uxtest\watch\keep.txt
+end

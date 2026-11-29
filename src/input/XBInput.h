@@ -14,6 +14,10 @@
 #define XINPUT_GAMEPAD_BACK 0x0020
 #endif
 
+// (Not in the original.) A stick this far over (0..1, past the dead zone)
+// reads as all the way: -1 or 1 exactly, what the menus scroll on.
+#define STICK_FULL 0.75f
+
 // The start of XBGAMEPAD: what a gamepad looks like to most code.
 struct SGamepadState
 {

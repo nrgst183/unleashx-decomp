@@ -8,6 +8,7 @@
 #include "../common/FileUtil.h"
 #include "../common/StrUtil.h"
 #include "Storage.h"
+#include "XbePatchFiles.h"
 
 // The longest hex string the patches use, in bytes.
 #define PATCH_MAX_BYTES 100
@@ -134,7 +135,11 @@ static long PatchXbeMediaFlags(const char *xbePath, const char *hex)
 	read = fread(&info.certificate, 1, sizeof(info.certificate), file);
 	(void)read;
 	fclose(file);
-	long offset = (long)info.sizeOfImageHeader + 0x9C;
+	// (Fix: the certificate is where the header says, its address less the
+	// base address, as XBMC4Gamers finds it; at the image header's size only
+	// usually. The old place is kept for headers that don't say.)
+	long certificate = XbeCertificateOffset(xbePath);
+	long offset = (certificate >= 0 ? certificate : (long)info.sizeOfImageHeader) + 0x9C;
 	if (WriteXbePatchBytes(hex, xbePath, offset) != 0)
 		return 0;
 	return offset;

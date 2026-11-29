@@ -165,6 +165,8 @@ HRESULT CFileManager::Init(CXBFontEx *font, int maxNameLength, int unused, IDire
 	m_menu.AddOption(GetString(STR_ADD_TO_ZIP_FILE), FMMENU_ADD_TO_ZIP);
 	m_menu.AddOption(GetString(STR_PATCH_XBE_FILE), FMMENU_PATCH_XBE);
 	m_menu.AddOption(GetString(STR_RENAME_XBE_TITLE), FMMENU_RENAME_XBE_TITLE);
+	m_menu.AddOption(L"Flicker Filter Patch", FMMENU_FLICKER_PATCH);
+	m_menu.AddOption(L"Apply Patch File", FMMENU_APPLY_PATCH);
 	m_menu.AddOption(L"", 0);
 	m_menu.AddOption(GetString(STR_NEW_TEXT_DOCUMENT), FMMENU_NEW_TEXT);
 	m_menu.AddOption(GetString(STR_OPEN_WITH_TEXT_EDITOR), FMMENU_OPEN_TEXT);
@@ -473,8 +475,17 @@ HRESULT CFileManager::Render()
 		return S_OK;
 	}
 
+	// (Not in the original.) New, gone or changed files show by themselves,
+	// while nothing open holds on to the panes' items.
+	if (m_nState == FMSTATE_BROWSE && !m_bMenuOpen && m_pSortMenu == NULL && !m_bMessageShown && !m_bKeyboardOpen &&
+	    !g_bFileViewerOpen && !g_bFileAudioPlayer && g_nFileOperationType == 6)
+	{
+		m_panes[0].WatchForChanges();
+		m_panes[1].WatchForChanges();
+	}
+
 	IFileFolder *pane = ActivePane();
-	BOOL frames = m_bDrawBorder || m_pBackground == NULL;
+	BOOL frames =m_bDrawBorder || m_pBackground == NULL;
 	float innerX = m_fX + s_fMarginX;
 	float innerWidth = m_fWidth - s_fMarginX * 2.0f;
 

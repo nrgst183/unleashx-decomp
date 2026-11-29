@@ -30,6 +30,12 @@ static float ThumbToFloat(short value)
 	float scaled = (fabsf(f) - 0.24f) * (1.0f / 0.76f);
 	if (scaled < 0.0f)
 		scaled = 0.0f;
+	// (Fix: the menus move only for a stick all the way over, -1 or 1
+	// exactly, which this rarely gave: the sum lands a hair under 1, and a
+	// worn stick or a third-party pad never gets to the end. Most of the way
+	// counts as all the way now.)
+	if (scaled >= STICK_FULL)
+		scaled = 1.0f;
 	return scaled * sign;
 }
 

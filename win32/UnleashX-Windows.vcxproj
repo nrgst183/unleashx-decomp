@@ -501,6 +501,9 @@
     <ClCompile Include="..\src\system\XbePatch.cpp">
       <ObjectFileName>$(IntDir)src_system_XbePatch.obj</ObjectFileName>
     </ClCompile>
+    <ClCompile Include="..\src\system\XbePatchFiles.cpp">
+      <ObjectFileName>$(IntDir)src_system_XbePatchFiles.obj</ObjectFileName>
+    </ClCompile>
     <ClCompile Include="..\src\system\XipArchive.cpp">
       <ObjectFileName>$(IntDir)src_system_XipArchive.obj</ObjectFileName>
     </ClCompile>
@@ -1138,6 +1141,7 @@
     <ClInclude Include="..\src\system\XBMemUnit.h" />
     <ClInclude Include="..\src\system\XSettings.h" />
     <ClInclude Include="..\src\system\XbeLaunch.h" />
+    <ClInclude Include="..\src\system\XbePatchFiles.h" />
     <ClInclude Include="..\src\system\XipArchive.h" />
     <ClInclude Include="..\src\thirdparty\Fat32.h" />
     <ClInclude Include="..\src\thirdparty\FtpParse.h" />

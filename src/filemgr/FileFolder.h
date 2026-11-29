@@ -221,8 +221,31 @@ public:
 	CDirectory *m_pDir;                // +0x3D0 for the current drive
 	CFileFolderEventsink *m_pEvents;   // +0x3D4
 
+	// (Not in the original.) Lists the folder again when something in it
+	// was added, removed, renamed or changed (by FTP, another program, the
+	// other pane...), keeping the highlight and the marks. Called each frame
+	// while the pane can be refreshed safely (no menu or operation on its
+	// items); every 2 s a low-priority thread reads the folder and compares.
+	// Hard disk and memory unit folders only.
+	void WatchForChanges();
+
+	// (Not in the original.) What the last listing held (ListEntries), and
+	// the watch (WatchForChanges).
+	DWORD m_dwListSignature;
+	BOOL m_bListSigned;                // m_dwListSignature is for this folder
+	HANDLE m_hWatchThread;
+	std::string m_strWatchDir;         // the folder the watch reads
+	volatile BOOL m_bWatchDone;
+	DWORD m_dwWatchSignature;
+	BOOL m_bWatchRead;                 // the folder could be read
+	DWORD m_dwNextWatch;
+	std::string m_strKeepName;         // LoadList highlights this again
+	int m_nKeepRow;                    // at this row of the pane
+	std::vector<std::string> m_keepMarks;   // and marks these again
+
 private:
 	static unsigned __stdcall LoadThread(void *param);           // 0x0012612A
+	static unsigned __stdcall WatchThread(void *param);
 };
 
 // Set whenever a pane's list or marks change (never read). 0x00269D34

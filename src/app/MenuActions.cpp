@@ -21,6 +21,7 @@
 #include "../system/Storage.h"
 #include "../system/SystemControl.h"
 #include "../system/XbeLaunch.h"
+#include "../system/XbePatchFiles.h"
 #include "../ui/Language.h"
 #include "../ui/StringIds.h"
 #include "../filemgr/FileManager.h"
@@ -132,6 +133,26 @@ BOOL CUnleashX::CreateTextEditor()
 	return m_pTextEditor != NULL;
 }
 
+// (Not in the original.) XBMC4Gamers' auto flicker filter patch: the XBE
+// to launch instead of path, "" for path itself. Only for retail games on
+// a writable drive, and not when the games may run in HD (a progressive
+// picture has no flicker filter).
+static std::string FlickerPatchForLaunch(const char *path)
+{
+	if (!g_pSettings->m_prefs.m_bAutoFlickerPatch || StrCmpNoCase(StrLeft(path, 2), "D:") == 0)
+		return "";
+	if (XGetAVPack() == XC_AV_PACK_HDTV &&
+	    (XGetVideoFlags() & (XC_VIDEO_FLAGS_HDTV_480p | XC_VIDEO_FLAGS_HDTV_720p | XC_VIDEO_FLAGS_HDTV_1080i)) != 0)
+		return "";
+	DWORD region;
+	if (!ReadXbeIds(path, NULL, &region) || (int)region <= 0)
+		return "";
+	std::string patched = FlickerPatchedPath(path);
+	if (FlickerPatchXbe(path, patched.c_str(), g_pSettings->m_video.m_nFilterLevel) <= 0)
+		return "";
+	return patched;
+}
+
 // 0x000E4691
 // Doesn't return when the launch works: the dashboard is torn down first and
 // a failed launch reboots.
@@ -216,6 +237,10 @@ BOOL LaunchXbe(const char *path, const char *name, int region, const char *args)
 			SetVideoRegion(3, prefs.m_bAutoVideoPAL60 ? 4 : 3);
 		}
 	}
+
+	std::string patched = FlickerPatchForLaunch(path);
+	if (patched.size() != 0)
+		path = patched.c_str();
 
 	g_dwShutdownDeadline = GetTickCount() + 30000;
 	g_bShuttingDown = TRUE;
@@ -439,6 +464,15 @@ static int RunFileCommand(CUnleashX *app, CXmlElement *item, const std::string &
 
 static void OpenFileManager(CUnleashX *app, CXmlElement *item)
 {
+	std::string path = item->GetAttribute("Arg1");
+	if (path.size() != 0)
+		ApplyKeyboardResult(path);
+	OpenFileManagerAt(app, path.c_str());
+}
+
+// (Split out of OpenFileManager for the test script.)
+void OpenFileManagerAt(CUnleashX *app, const char *path)
+{
 	if (app->m_pFileManager == NULL)
 	{
 		app->m_pFileManager = new CFileManager;
@@ -458,12 +492,8 @@ static void OpenFileManager(CUnleashX *app, CXmlElement *item)
 		Sleep(5);
 	}
 
-	std::string path = item->GetAttribute("Arg1");
-	if (path.size() != 0)
-	{
-		ApplyKeyboardResult(path);
-		fm->OpenPath(path.c_str());
-	}
+	if (path != NULL && path[0] != 0)
+		fm->OpenPath(path);
 	app->SetMode(MODE_FILEMANAGER);
 }
 

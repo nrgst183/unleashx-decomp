@@ -911,11 +911,25 @@ CFileFolder::CFileFolder()
 {
 	m_pDir = NULL;
 	m_pEvents = NULL;
+	m_dwListSignature = 0;
+	m_bListSigned = FALSE;
+	m_hWatchThread = NULL;
+	m_bWatchDone = FALSE;
+	m_dwWatchSignature = 0;
+	m_bWatchRead = FALSE;
+	m_dwNextWatch = 0;
+	m_nKeepRow = 0;
 }
 
 // 0x00014145
 CFileFolder::~CFileFolder()
 {
+	if (m_hWatchThread != NULL)
+	{
+		WaitForSingleObject(m_hWatchThread, INFINITE);
+		CloseHandle(m_hWatchThread);
+		m_hWatchThread = NULL;
+	}
 	if (m_pDir != NULL)
 	{
 		delete m_pDir;
@@ -995,6 +1009,33 @@ void CFileFolder::LoadList()
 	}
 	// (The ".." item is never deleted: it's in neither list.)
 
+	// (Not in the original.) After a refresh for a change, the same item
+	// highlighted at the same row, and the same items marked.
+	if (m_strKeepName.size() != 0 || m_keepMarks.size() != 0)
+	{
+		for (size_t i = 0; i < m_items.size(); i++)
+		{
+			SFolderItem *item = m_items[i];
+			if (item->m_bParent)
+				continue;
+			std::string name = item->GetName();
+			if (m_strKeepName.size() != 0 && name == m_strKeepName)
+			{
+				m_nSelected = (int)i;
+				int top = (int)i - m_nKeepRow;
+				m_topStack[m_nLevel] = top > 0 ? top : 0;
+			}
+			for (size_t j = 0; j < m_keepMarks.size(); j++)
+			{
+				if (m_keepMarks[j] == name)
+				{
+					item->m_bMarked = TRUE;
+					break;
+				}
+			}
+		}
+	}
+
 	// The total: "123", "12 KB", "3 MB" or "2 GB", from 11 of a unit.
 	if ((m_ullTotalSize >> 30) > 10)
 	{
@@ -1017,6 +1058,11 @@ void CFileFolder::LoadList()
 	}
 
 	FitList();
+	if (m_strKeepName.size() != 0 && m_nSelected >= 0 && m_nSelected < (int)m_items.size() &&
+	    !m_items[m_nSelected]->m_bParent)
+		m_pCurrent = m_items[m_nSelected];
+	m_strKeepName.clear();
+	m_keepMarks.clear();
 	m_bListed = TRUE;
 }
 
@@ -1077,6 +1123,100 @@ void CFileFolder::ToXboxPath(std::string *out, const char *path)
 	StrReplaceAll(*out, "::", ":");
 }
 
+// (Not in the original.) One entry's part of a folder's signature: its name,
+// size, time and attributes. A folder's is the sum of its entries', so the
+// order they're listed in doesn't matter.
+static DWORD FolderEntrySignature(const WIN32_FIND_DATAA *data)
+{
+	DWORD hash = 2166136261u;
+	for (const char *p = data->cFileName; *p != 0; p++)
+		hash = (hash ^ (BYTE)*p) * 16777619u;
+	DWORD fields[5] = {data->nFileSizeLow, data->nFileSizeHigh, data->ftLastWriteTime.dwLowDateTime,
+	                   data->ftLastWriteTime.dwHighDateTime, data->dwFileAttributes};
+	for (int i = 0; i < 5; i++)
+		hash = (hash ^ fields[i]) * 16777619u;
+	return hash | 1;
+}
+
+// (Not in the original.) The watch thread: reads the folder once.
+unsigned __stdcall CFileFolder::WatchThread(void *param)
+{
+	CFileFolder *pane = (CFileFolder *)param;
+	std::string pattern = pane->m_strWatchDir;
+	if (StrRight(pattern, 1).compare("\\") == 0)
+		pattern.append("*");
+	else
+		pattern.append("\\*");
+	DWORD signature = 0;
+	WIN32_FIND_DATAA data;
+	HANDLE find = FindFirstFileA(pattern.c_str(), &data);
+	BOOL read = find != INVALID_HANDLE_VALUE || GetLastError() == ERROR_FILE_NOT_FOUND;
+	if (find != INVALID_HANDLE_VALUE)
+	{
+		do
+		{
+			signature += FolderEntrySignature(&data);
+		} while (FindNextFileA(find, &data));
+		FindClose(find);
+	}
+	pane->m_dwWatchSignature = signature;
+	pane->m_bWatchRead = read;
+	pane->m_bWatchDone = TRUE;
+	return 0;
+}
+
+void CFileFolder::WatchForChanges()
+{
+	DWORD now = GetTickCount();
+	if (m_hWatchThread != NULL)
+	{
+		if (!m_bWatchDone)
+			return;
+		CloseHandle(m_hWatchThread);
+		m_hWatchThread = NULL;
+		// A change, still in the folder that was read, with nothing else
+		// refreshing it meanwhile: list it again.
+		std::string ftpPath, dir;
+		BuildPath(&ftpPath, m_strPath.c_str(), "");
+		ToXboxPath(&dir, ftpPath.c_str());
+		if (m_bWatchRead && m_bListed && m_bListSigned && dir == m_strWatchDir &&
+		    m_dwWatchSignature != m_dwListSignature)
+		{
+			m_strKeepName.clear();
+			m_keepMarks.clear();
+			SFolderItem *current = GetItem(m_nSelected);
+			if (current != NULL && !current->m_bParent)
+			{
+				m_strKeepName = current->GetName();
+				m_nKeepRow = m_nSelected - m_nTop;
+			}
+			for (size_t i = 0; i < m_items.size(); i++)
+				if (m_items[i]->m_bMarked && !m_items[i]->m_bParent)
+					m_keepMarks.push_back(m_items[i]->GetName());
+			Reload();
+		}
+		m_dwNextWatch = now + 2000;
+		return;
+	}
+	if ((LONG)(now - m_dwNextWatch) < 0)
+		return;
+	m_dwNextWatch = now + 2000;
+	// (Only the plain Win32 drives: the USB and disc readers aren't made
+	// for two threads at once, and a disc doesn't change.)
+	if (!m_bListed || !m_bListSigned || m_strPath.size() < 2 || m_bOnDisc || m_pDir == NULL ||
+	    m_pDir->GetDriveType() != DRIVE_HDD)
+		return;
+	std::string ftpPath;
+	BuildPath(&ftpPath, m_strPath.c_str(), "");
+	ToXboxPath(&m_strWatchDir, ftpPath.c_str());
+	m_bWatchDone = FALSE;
+	m_hWatchThread = (HANDLE)_beginthreadex(NULL, 0x4000, WatchThread, this, CREATE_SUSPENDED, NULL);
+	if (m_hWatchThread == NULL)
+		return;
+	SetThreadPriority(m_hWatchThread, -1);   // (below normal)
+	ResumeThread(m_hWatchThread);
+}
+
 // 0x0012A36B
 void CFileFolder::ListEntries()
 {
@@ -1107,20 +1247,25 @@ void CFileFolder::ListEntries()
 		else if (StrRight(dir, 1).compare("*") != 0)
 			dir.append("\\*");
 		WIN32_FIND_DATAA data;
+		DWORD signature = 0;
 		HANDLE find = m_pDir->FindFirst(dir.c_str(), &data);
 		if (find != INVALID_HANDLE_VALUE)
 		{
 			do
 			{
+				signature += FolderEntrySignature(&data);
 				AddEntry(&data, 0, 0, TRUE);
 			} while (m_pDir->FindNext(find, &data));
 			if (find != INVALID_HANDLE_VALUE)
 				m_pDir->FindClose(find);
 		}
+		m_dwListSignature = signature;
+		m_bListSigned = TRUE;
 		return;
 	}
 
 	// Root: the drives.
+	m_bListSigned = FALSE;
 	if (m_pDir != NULL)
 	{
 		delete m_pDir;

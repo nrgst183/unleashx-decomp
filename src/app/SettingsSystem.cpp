@@ -92,6 +92,7 @@ HRESULT CSystemSetting::Init(CXBFont *font)
 	AddItem(GetString(STR_FILE_OPERATION), L"", ITEM_FILE_HEADER, TRUE, TRUE);
 	AddItem(GetString(STR_AUTO_RENAME), prefs.m_bAutoRename ? L"Yes" : L"No", ITEM_AUTO_RENAME, FALSE, TRUE);
 	AddItem(GetString(STR_AUTO_PATCH_XBE), prefs.m_bAutoPatch ? L"Yes" : L"No", ITEM_AUTO_PATCH, FALSE, TRUE);
+	AddItem(L"Flicker Patch Games", prefs.m_bAutoFlickerPatch ? L"Yes" : L"No", ITEM_AUTO_FLICKER_PATCH, FALSE, TRUE);
 	AddItem(GetString(STR_ABORT_ON_ERROR), prefs.m_bAbortOnError ? L"Yes" : L"No", ITEM_ABORT_ON_ERROR, FALSE, TRUE);
 	// Quirk: converted without the '\0'.
 	MultiByteToWideChar(CP_ACP, 0, prefs.m_strDefaultFolder.c_str(), (int)prefs.m_strDefaultFolder.size(), text, 100);
@@ -491,6 +492,7 @@ HRESULT CSystemSetting::HandleInput(int *action, SGamepadState **pad)
 
 	case ITEM_AUTO_RENAME:
 	case ITEM_AUTO_PATCH:
+	case ITEM_AUTO_FLICKER_PATCH:
 	case ITEM_ABORT_ON_ERROR:
 	case ITEM_ALLOW_UNINSTALL:
 	case ITEM_ALLOW_ITEM_EDIT:
@@ -713,6 +715,10 @@ BOOL CSystemSetting::Save()
 			case ITEM_AUTO_PATCH:
 				name = "AutoPatch";
 				flag = &prefs.m_bAutoPatch;
+				break;
+			case ITEM_AUTO_FLICKER_PATCH:
+				name = "AutoFlickerPatch";
+				flag = &prefs.m_bAutoFlickerPatch;
 				break;
 			case ITEM_ABORT_ON_ERROR:
 				name = "AbortOnError";
