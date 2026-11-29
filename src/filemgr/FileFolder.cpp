@@ -1157,7 +1157,7 @@ unsigned __stdcall CFileFolder::WatchThread(void *param)
 		{
 			signature += FolderEntrySignature(&data);
 		} while (FindNextFileA(find, &data));
-		FindClose(find);
+		XFindClose(find);
 	}
 	pane->m_dwWatchSignature = signature;
 	pane->m_bWatchRead = read;
