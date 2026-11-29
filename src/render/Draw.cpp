@@ -8,6 +8,7 @@
 #include <cwchar>
 
 #include "../skin/SkinColors.h"
+#include "../skin/SkinText.h"
 #include "D3D.h"
 #include "Fonts.h"
 #include "Texture.h"
@@ -615,6 +616,7 @@ D3DPRESENT_PARAMETERS *PacedPresentParameters(const D3DPRESENT_PARAMETERS *param
 
 void QuiesceForLaunch()
 {
+	StopSkinSensors();
 	if (g_pd3dDevice == NULL)
 		return;
 	CD3DLock d3dLock;   // (no loader thread queues more meanwhile)

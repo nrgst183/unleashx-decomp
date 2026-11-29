@@ -1,0 +1,6 @@
+# The dash idle on its main menu for a minute, for profiling
+# (tools/xemu_test.py tests/xemu/idle.txt --profile 40 --hd).
+wait 5000
+log idle
+wait 60000
+end

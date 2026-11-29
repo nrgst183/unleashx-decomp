@@ -233,6 +233,8 @@ BOOL LaunchXbe(const char *path, const char *name, int region, const char *args)
 // (Not in the original.) The test script's input action for this frame, or
 // 0; it runs only from a disc with D:\uxtest\script.txt. (TestScript.cpp)
 int TestScriptFrame();
+// Each frame's cost in counter ticks, for the script's 'perf'. (TestScript.cpp)
+void AddFrameCost(LONGLONG moveTicks, LONGLONG renderTicks, LONGLONG frequency);
 // The skin's loading screen before path starts: its preview video, or the
 // loading picture fading in, with "Loading..." and the title (name, else
 // the XBE's) when ShowInfo is set. A or START cuts it short. See

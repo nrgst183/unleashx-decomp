@@ -263,6 +263,11 @@ HRESULT CaptureBackBuffer(IDirect3DTexture8 **texture, BOOL backBuffer)
 // into memory: a hang, or garbage drawn in the fade-in.
 static BOOL IsSavedScreenValid(const void *saved)
 {
+	// (The XDK's D3D resource header fields, spelled out: the host check
+	// builds this without the Xbox headers.)
+	const DWORD COMMON_TYPE_MASK = 0x00070000, COMMON_TYPE_SURFACE = 0x00050000;
+	const DWORD SIZE_WIDTH_MASK = 0x00000FFF, SIZE_HEIGHT_MASK = 0x00FFF000, SIZE_HEIGHT_SHIFT = 12;
+	const DWORD SIZE_PITCH_MASK = 0xFF000000, SIZE_PITCH_SHIFT = 24;
 	MEMORYSTATUS memory;
 	memory.dwLength = sizeof(memory);
 	GlobalMemoryStatus(&memory);
@@ -271,11 +276,11 @@ static BOOL IsSavedScreenValid(const void *saved)
 	if ((address & 3) != 0 || address < 0x80000000u || address >= 0x80000000u + ram - 0x14)
 		return FALSE;
 	const DWORD *fields = (const DWORD *)saved;   // Common, Data, Lock, Format, Size
-	if ((fields[0] & D3DCOMMON_TYPE_MASK) != D3DCOMMON_TYPE_SURFACE || fields[4] == 0)
+	if ((fields[0] & COMMON_TYPE_MASK) != COMMON_TYPE_SURFACE || fields[4] == 0)
 		return FALSE;
-	DWORD width = (fields[4] & D3DSIZE_WIDTH_MASK) + 1;
-	DWORD height = ((fields[4] & D3DSIZE_HEIGHT_MASK) >> D3DSIZE_HEIGHT_SHIFT) + 1;
-	DWORD pitch = (((fields[4] & D3DSIZE_PITCH_MASK) >> D3DSIZE_PITCH_SHIFT) + 1) * 64;
+	DWORD width = (fields[4] & SIZE_WIDTH_MASK) + 1;
+	DWORD height = ((fields[4] & SIZE_HEIGHT_MASK) >> SIZE_HEIGHT_SHIFT) + 1;
+	DWORD pitch = (((fields[4] & SIZE_PITCH_MASK) >> SIZE_PITCH_SHIFT) + 1) * 64;
 	DWORD format = (fields[3] >> 8) & 0xFF;   // linear R5G6B5, A8R8G8B8, X1R5G5B5, X8R8G8B8
 	if (format != 0x11 && format != 0x12 && format != 0x1C && format != 0x1E)
 		return FALSE;

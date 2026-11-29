@@ -1,0 +1,4 @@
+# Frame cost on the idle main menu (tools/xemu_test.py tests/xemu/perf.txt --hd).
+wait 6000
+perf 10000
+end

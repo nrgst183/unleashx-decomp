@@ -29,6 +29,9 @@ void InvalidateSkinText(int source);               // 0x001146A3
 // One line of the system info screen, e.g. "IP: 192.168.0.5 DHCP".
 // (source in edx)
 const wchar_t *GetInfoText(int source);            // 0x00117FB9
+// (Not in the original.) Stops the thread that reads the temperatures and
+// the fan (no SMBus or disk reads from it during a launch) and waits for it.
+void StopSkinSensors();
 // All headlines of the current feed (<Newsfeed Continuous>), or "".
 const wchar_t *GetNewsText();                      // 0x00114655
 

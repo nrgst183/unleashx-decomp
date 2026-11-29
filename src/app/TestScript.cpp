@@ -41,6 +41,43 @@ static const char TEST_DIR[] = "E:\\uxtest";
 static const char LOG_PATH[] = "E:\\uxtest\\log.txt";
 static const char STATE_PATH[] = "E:\\uxtest\\state.txt";
 
+// The frames' own cost (FrameMove, Render; not the wait for the screen),
+// for 'perf'. (XBAppRun.cpp adds each frame.)
+static LONGLONG s_llMoveTicks, s_llRenderTicks, s_llWorstTicks, s_llFrequency;
+static LONGLONG s_llWorstMove, s_llWorstRender;
+static DWORD s_dwCostFrames, s_dwSlowFrames;
+static DWORD s_slowAt[16];         // when the first slow frames were (ms)
+static float s_slowMs[16];
+
+void AddFrameCost(LONGLONG moveTicks, LONGLONG renderTicks, LONGLONG frequency)
+{
+	s_llMoveTicks += moveTicks;
+	s_llRenderTicks += renderTicks;
+	if (moveTicks + renderTicks > s_llWorstTicks)
+		s_llWorstTicks = moveTicks + renderTicks;
+	if (moveTicks > s_llWorstMove)
+		s_llWorstMove = moveTicks;
+	if (renderTicks > s_llWorstRender)
+		s_llWorstRender = renderTicks;
+	if ((moveTicks + renderTicks) * 200 > frequency)   // (over 5 ms)
+	{
+		if (s_dwSlowFrames < 16)
+		{
+			s_slowAt[s_dwSlowFrames] = GetTickCount();
+			s_slowMs[s_dwSlowFrames] = (float)((double)(moveTicks + renderTicks) * 1000.0 / (double)frequency);
+		}
+		s_dwSlowFrames++;
+	}
+	s_llFrequency = frequency;
+	s_dwCostFrames++;
+}
+
+static void ResetFrameCost()
+{
+	s_llMoveTicks = s_llRenderTicks = s_llWorstTicks = s_llWorstMove = s_llWorstRender = 0;
+	s_dwCostFrames = s_dwSlowFrames = 0;
+}
+
 static BOOL s_bStarted;
 static std::vector<std::string> s_lines;
 static DWORD s_dwStart;          // this boot's start (ms)
@@ -158,6 +195,38 @@ int TestScriptFrame()
 		if (command == "log")
 		{
 			TestLog("%s", rest.c_str());
+			Next();
+			continue;
+		}
+		if (command == "perf")
+		{
+			// perf <ms>: the frames' average and worst cost over that time.
+			if (s_nDone == 0)
+			{
+				ResetFrameCost();
+				s_nDone = 1;
+			}
+			if (elapsed < (DWORD)atoi(rest.c_str()))
+				return 0;
+			if (s_dwCostFrames != 0 && s_llFrequency != 0)
+			{
+				double ms = 1000.0 / (double)s_llFrequency;
+				TestLog("perf: %lu frames in %d ms (%.1f fps); per frame %.2f ms (FrameMove %.2f, Render %.2f), worst %.2f ms",
+				        (unsigned long)s_dwCostFrames, atoi(rest.c_str()), s_dwCostFrames * 1000.0 / (double)elapsed,
+				        (double)(s_llMoveTicks + s_llRenderTicks) * ms / s_dwCostFrames,
+				        (double)s_llMoveTicks * ms / s_dwCostFrames, (double)s_llRenderTicks * ms / s_dwCostFrames,
+				        (double)s_llWorstTicks * ms);
+				TestLog("perf: worst FrameMove %.2f ms, worst Render %.2f ms; %lu frames over 5 ms",
+				        (double)s_llWorstMove * ms, (double)s_llWorstRender * ms, (unsigned long)s_dwSlowFrames);
+				std::string when;
+				for (DWORD i = 0; i < s_dwSlowFrames && i < 16; i++)
+				{
+					std::string entry;
+					StrFormat(entry, " %lu:%.1f", (unsigned long)(s_slowAt[i] - s_dwStart), (double)s_slowMs[i]);
+					when += entry;
+				}
+				TestLog("perf: slow frames (ms since start:ms)%s", when.c_str());
+			}
 			Next();
 			continue;
 		}

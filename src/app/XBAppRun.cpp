@@ -42,6 +42,9 @@ DWORD g_dwPointerMoveTime;     // 0x0027216C
 #define VK_DOWN 0x28
 #define KEYSTROKE_CTRL 0x01
 
+// (Not in the original.) Each frame's cost, for the test script's 'perf'. (TestScript.cpp)
+void AddFrameCost(LONGLONG moveTicks, LONGLONG renderTicks, LONGLONG frequency);
+
 static DWORD s_dwFrames;       // 0x00278DCC
 static float s_fLastFPSTime;   // 0x00278DD0
 
@@ -279,11 +282,16 @@ int CXBApplicationEx::Run()
 			s_dwFrames = 0;
 			swprintf(m_strFrameRate, 20, L"%0.02f fps", (double)m_fFPS);
 		}
+		LARGE_INTEGER workStart, workMid, workEnd;
+		QueryPerformanceCounter(&workStart);
 		FrameMove();
+		QueryPerformanceCounter(&workMid);
 		{
 			CD3DLock d3dLock;   // (the loaders' threads wait for the frame)
 			Render();
 		}
+		QueryPerformanceCounter(&workEnd);
+		AddFrameCost(workMid.QuadPart - workStart.QuadPart, workEnd.QuadPart - workMid.QuadPart, frequency.QuadPart);
 		// (Not in the original.) The frame shown before the next input is
 		// read: with vsync the dash could draw a frame ahead of the screen,
 		// so a press showed two refreshes late; now one. (Outside the lock:

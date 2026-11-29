@@ -23,6 +23,7 @@ Options:
   --stall SEC      no progress for this long counts as a hang (40)
   --boot SEC       how long to leave it alone to boot first (25)
   --keep           keep the work folder (disk copy, logs, screenshots)
+  --profile SEC    sample where the CPU is for that long, once the menu is up
 
 Needs RXDK (llvm-nm, llvm-symbolizer and xdvdfs, from %RXDK%, by default
 C:\\ProgramData\\RXDK) and Pillow for screenshots.
@@ -328,6 +329,7 @@ def main():
     ap.add_argument('--stall', type=int, default=40)
     ap.add_argument('--boot', type=int, default=25)
     ap.add_argument('--keep', action='store_true')
+    ap.add_argument('--profile', type=int, default=0)
     args = ap.parse_args()
 
     candidates = [args.xbe] if args.xbe else [os.path.join(ROOT, 'build', 'vs-rxdk', 'Release', 'default.xbe'),
@@ -380,6 +382,7 @@ def main():
         proc = subprocess.Popen([os.path.join(work, 'xemu.exe'), '-config_path', config, '-dvd_path', iso, '-s'],
                                 cwd=work, startupinfo=si, stdout=log, stderr=subprocess.STDOUT,
                                 creationflags=0x00004000)   # BELOW_NORMAL: xemu is heavy
+        args.profile_lines = None
         verdict, stack = watch(proc, sym, exe, lo, hi, args, work)
         if proc.poll() is None:
             proc.kill()
@@ -395,6 +398,9 @@ def main():
             print('\n'.join(stack))
         if text and b'PASS' in text and verdict != 'hang':
             verdict = 'pass'
+        if args.profile_lines:
+            print('\n---- profile')
+            print('\n'.join(args.profile_lines))
         print('\n==== %s' % verdict.upper())
         return 0 if verdict == 'pass' else 1
     finally:
@@ -420,7 +426,60 @@ def watch(proc, sym, exe, lo, hi, args, work):
         dbg.drop()
 
 
+def profile(dbg, exe, seconds):
+    """Where the CPU is, sampled for seconds: lines of 'share  function'.
+    The XBE's code is named by its symbols (the libraries' too); the
+    kernel's is lumped together. Also which of the dash's functions the
+    library and kernel time was called from (the first return address into
+    the XBE on the stack)."""
+    here, called_from = {}, {}
+    samples = 0
+    end = time.time() + seconds
+
+    def work(g):
+        r = g.regs()
+        stack = g.mem(r[4], 0x100) or b''
+        callers = [w for w in struct.unpack('<%dI' % (len(stack) // 4), stack) if 0x11000 <= w < 0x800000]
+        return r[8], callers[0] if callers else None
+    while time.time() < end:
+        got = dbg.paused(work)
+        if got is None:
+            time.sleep(0.5)
+            continue
+        eip, caller = got
+        samples += 1
+        here[eip] = here.get(eip, 0) + 1
+        if (eip >= 0x80000000 or eip < 0x11000) and caller is not None:
+            called_from[caller] = called_from.get(caller, 0) + 1
+    if samples == 0:
+        return ['(no samples)']
+    addrs = [a for a in set(here) | set(called_from) if a < 0x80000000]
+    names = {}
+    if addrs:
+        out = subprocess.run([os.path.join(LLVM_BIN, 'llvm-symbolizer.exe'), '--obj=' + exe, '--functions=linkage',
+                              '--demangle'] + ['0x%x' % a for a in addrs], capture_output=True, text=True).stdout
+        for a, s in zip(addrs, out.strip().split('\n\n')):
+            names[a] = s.split('\n')[0][:110]
+
+    def tally(counts):
+        by = {}
+        for a, n in counts.items():
+            name = '(kernel)' if a >= 0x80000000 else names.get(a, '?')
+            by[name] = by.get(name, 0) + n
+        return sorted(by.items(), key=lambda kv: -kv[1])
+    lines = ['%d samples over %d s' % (samples, seconds)]
+    for name, n in tally(here)[:30]:
+        lines.append('  %5.1f%%  %s' % (100.0 * n / samples, name))
+    lines.append('kernel time, by the dash function it was called from:')
+    for name, n in tally(called_from)[:12]:
+        lines.append('  %5.1f%%  %s' % (100.0 * n / samples, name))
+    return lines
+
+
 def watching(proc, sym, exe, lo, hi, args, work, dbg, start, last_progress, last):
+    if args.profile:
+        time.sleep(8)   # (the script's first wait: the menu up and idle)
+        args.profile_lines = profile(dbg, exe, args.profile)
     while True:
         if proc.poll() is not None:
             return ('pass' if last and last[2] == 1 else 'exited'), None
