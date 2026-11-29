@@ -357,6 +357,27 @@ void SetDriveGMapped(BOOL mapped)
 	g_bDriveGMapped = mapped;
 }
 
+// (Not in the original, where G: was only mounted with <EnableDriveG>, off
+// by default.) G: (partition 7, what a large disk has past 137 GB with the
+// newer BIOSes) mounted when it's there and formatted: mapped and mounted,
+// and unmapped again when it has no file system. Reading its volume
+// information is all it does, so a disk without one is left as it was.
+BOOL ProbeDriveG()
+{
+	if (g_bDriveGMapped)
+		return TRUE;
+	// (Mapped first: GetDriveInfo has no slot for G: until it is, so
+	// SetDriveGMapped's own MountDrive does nothing; the callers in the
+	// original mount again after it.)
+	SetDriveGMapped(TRUE);
+	MountDrive('G');
+	SDriveInfo *info = GetDriveInfo('G');
+	if (info != NULL && info->mounted && info->totalBytes != 0)
+		return TRUE;
+	SetDriveGMapped(FALSE);
+	return FALSE;
+}
+
 // 0x000AB2FF
 void MountTitleDataDrive(const char *xbePath)
 {

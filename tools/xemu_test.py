@@ -1,0 +1,456 @@
+#!/usr/bin/env python3
+"""Runs the dash in xemu through a test script and reports what happened.
+
+  python tools/xemu_test.py [tests/xemu/basic.txt] [--hd] [--timeout 300]
+
+It builds a test disc (the built default.xbe, assets/disc and the script as
+uxtest/script.txt), then starts xemu with copies of your BIOS, EEPROM and
+hard disk (from your xemu.toml), so your own drive is never written. The
+dash follows the script (src/app/TestScript.cpp): presses buttons, launches
+XBEs through the real launch path and goes on when it starts again, logging
+to E:\\uxtest\\log.txt. While it runs, the debugger (xemu -s) watches the
+dash's step and frame counters; if they stop moving, the dash's stack is
+captured and the run counts as a hang. At the end the log is read straight
+out of the disk image and the result printed (exit code 0 for a pass).
+
+Options:
+  --xbe PATH       the dash to test (default: the newest of build\\vs-rxdk
+                   \\Release\\default.xbe and build\\rxdk\\default.xbe)
+  --xemu PATH      xemu.exe (default: beside the MCPX ROM in xemu.toml)
+  --config PATH    the xemu.toml with your BIOS, MCPX, EEPROM and disk
+  --hd             720p: an HDTV AV pack and 480p/720p/widescreen allowed
+  --timeout SEC    the whole run (300)
+  --stall SEC      no progress for this long counts as a hang (40)
+  --boot SEC       how long to leave it alone to boot first (25)
+  --keep           keep the work folder (disk copy, logs, screenshots)
+
+Needs RXDK (llvm-nm, llvm-symbolizer and xdvdfs, from %RXDK%, by default
+C:\\ProgramData\\RXDK) and Pillow for screenshots.
+"""
+import argparse
+import ctypes
+import os
+import re
+import shutil
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+import fatx  # noqa: E402
+
+RXDK = os.environ.get('RXDK', r'C:\ProgramData\RXDK')
+LLVM_BIN = os.path.join(RXDK, 'llvm', 'xbox-windows-x64', 'bin')
+
+
+# ---- setup ---------------------------------------------------------------
+
+def toml_paths(path):
+    """The [sys.files] paths of an xemu.toml."""
+    out = {}
+    for line in open(path, encoding='utf-8', errors='replace'):
+        m = re.match(r"\s*(\w+_path)\s*=\s*'([^']*)'", line)
+        if m:
+            out[m.group(1)] = m.group(2)
+    return out
+
+
+def eeprom_checksum(data):
+    high = low = 0
+    for (v,) in struct.iter_unpack('<I', data):
+        total = (high << 32 | low) + v
+        high, low = (total >> 32) & 0xFFFFFFFF, total & 0xFFFFFFFF
+    return ~(high + low) & 0xFFFFFFFF
+
+
+def eeprom_allow_hd(path):
+    e = bytearray(open(path, 'rb').read())
+    if struct.unpack_from('<I', e, 0x60)[0] != eeprom_checksum(e[0x64:0xC0]):
+        print('warning: the EEPROM user section checksum is unexpected; HD flags not set')
+        return
+    flags, = struct.unpack_from('<I', e, 0x94)
+    struct.pack_into('<I', e, 0x94, flags | 0x000B0000)   # 480p, 720p, widescreen
+    struct.pack_into('<I', e, 0x60, eeprom_checksum(e[0x64:0xC0]))
+    open(path, 'wb').write(e)
+
+
+def build_disc(work, xbe, script):
+    disc = os.path.join(work, 'disc')
+    shutil.copytree(os.path.join(ROOT, 'assets', 'disc'), disc)
+    shutil.copy(xbe, os.path.join(disc, 'default.xbe'))
+    os.makedirs(os.path.join(disc, 'uxtest'))
+    shutil.copy(script, os.path.join(disc, 'uxtest', 'script.txt'))
+    iso = os.path.join(work, 'test.iso')
+    xdvdfs = os.path.join(RXDK, 'tools', 'xdvdfs.exe')
+    subprocess.run([xdvdfs, 'pack', disc, iso], check=True, stdout=subprocess.DEVNULL)
+    return iso
+
+
+def symbols(exe, names):
+    out = subprocess.run([os.path.join(LLVM_BIN, 'llvm-nm.exe'), exe], capture_output=True, text=True).stdout
+    found = {}
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) == 3 and parts[2].lstrip('_') in names:
+            found[parts[2].lstrip('_')] = int(parts[0], 16)
+    missing = [n for n in names if n not in found]
+    if missing:
+        sys.exit('%s has no %s: is it a build with TestScript.cpp?' % (exe, ', '.join(missing)))
+    return found
+
+
+def text_range(xbe):
+    d = open(xbe, 'rb').read()
+    base, = struct.unpack_from('<I', d, 0x104)
+    headers, = struct.unpack_from('<I', d, 0x120)
+    _, va, vs = struct.unpack_from('<III', d, headers - base)
+    return va, va + vs
+
+
+# ---- the debugger ------------------------------------------------------------
+
+class Gdb:
+    def __init__(self):
+        self.s = socket.create_connection(('127.0.0.1', 1234), timeout=10)
+        self.buf = b''
+
+    def packet(self):
+        while True:
+            self.buf = self.buf.lstrip(b'+')
+            start = self.buf.find(b'$')
+            if start >= 0:
+                end = self.buf.find(b'#', start)
+                if end >= 0 and len(self.buf) - end >= 3:
+                    data = self.buf[start + 1:end]
+                    self.buf = self.buf[end + 3:]
+                    self.s.sendall(b'+')
+                    return data
+            chunk = self.s.recv(65536)
+            if not chunk:
+                raise ConnectionError('the debugger went away')
+            self.buf += chunk
+
+    def cmd(self, data):
+        self.s.sendall(b'$' + data + b'#' + ('%02x' % (sum(data) & 0xFF)).encode())
+        return self.packet()
+
+    def stop(self):
+        # (xemu's stub doesn't always report the stop the interrupt causes:
+        # ask why it stopped, and take that reply; a late report of the
+        # interrupt is drained so it isn't taken for a later reply.)
+        self.s.sendall(b'\x03')
+        time.sleep(0.2)
+        self.drain()
+        self.cmd(b'?')
+        self.drain()
+
+    def drain(self):
+        self.s.settimeout(0.3)
+        try:
+            while True:
+                chunk = self.s.recv(65536)
+                if not chunk:
+                    break
+        except (socket.timeout, TimeoutError):
+            pass
+        finally:
+            self.s.settimeout(10)
+        self.buf = b''
+
+    def go(self):
+        self.s.sendall(b'$c#63')
+
+    def mem(self, addr, size):
+        r = self.cmd(b'm%x,%x' % (addr, size))
+        return None if not r or r.startswith(b'E') else bytes.fromhex(r.decode())
+
+    def regs(self):
+        return struct.unpack('<10I', bytes.fromhex(self.cmd(b'g').decode()[:80]))
+
+    def close(self):
+        try:
+            self.s.close()
+        except OSError:
+            pass
+
+
+class Debugger:
+    """One connection to xemu's stub for the whole run (it serves one
+    client; a connection left hanging blocks the next), made again if it
+    breaks. Every stop is followed by a continue, even after an error, so
+    the console is never left paused."""
+
+    def __init__(self):
+        self.g = None
+
+    def paused(self, work):
+        """work(gdb) with the CPU stopped; None if the stub doesn't answer."""
+        try:
+            if self.g is None:
+                self.g = Gdb()
+            self.g.stop()
+        except (OSError, ConnectionError, ValueError):
+            self.drop()
+            return None
+        try:
+            return work(self.g)
+        except (OSError, ConnectionError, ValueError):
+            return None
+        finally:
+            try:
+                self.g.go()
+            except (OSError, AttributeError):
+                self.drop()
+
+    def drop(self):
+        if self.g is not None:
+            self.g.close()
+        self.g = None
+
+
+def read_counters(dbg, sym):
+    """(line, heartbeat, result) from the running dash, or None."""
+    def work(g):
+        vals = []
+        for name in ('g_nTestLine', 'g_dwTestHeartbeat', 'g_nTestResult'):
+            m = g.mem(sym[name], 4)
+            vals.append(struct.unpack('<i', m)[0] if m else None)
+        return tuple(vals)
+    return dbg.paused(work)
+
+
+def capture_stack(dbg, exe, lo, hi):
+    """The code addresses on the stack, symbolized: where the dash is."""
+    def work(g):
+        r = g.regs()
+        words = []
+        for off in range(0, 0x2000, 0x400):
+            m = g.mem(r[4] + off, 0x400)
+            if not m:
+                break
+            words += struct.unpack('<%dI' % (len(m) // 4), m)
+        return r[8], r[4], words
+    got = dbg.paused(work)
+    if got is None:
+        return ['(the debugger did not answer)']
+    eip, esp, words = got
+    crash = []
+    # A bug check: the kernel spins polling the serial port (edx 0x3FD) with
+    # interrupts off. The faults it stopped for show as trap frames on the
+    # stack: eip, cs 8, eflags (bit 1 always set); say where they were.
+    for i in range(1, len(words) - 2):
+        if words[i] == 8 and words[i + 1] & 0x2 and not words[i + 1] & 0xFFFC0000:
+            crash.append(words[i - 1])
+    if crash:
+        out = subprocess.run([os.path.join(LLVM_BIN, 'llvm-symbolizer.exe'), '--obj=' + exe, '--functions=linkage',
+                              '--demangle'] + ['0x%x' % a for a in crash], capture_output=True, text=True).stdout
+        names = out.strip().split('\n\n')
+        crash_lines = ['interrupted at:']
+        for a, s in zip(crash, names):
+            where = s.replace('\n', '  ')[:200] if lo <= a < hi else '(kernel or library)'
+            crash_lines.append('  %08x  %s' % (a, where))
+    else:
+        crash_lines = []
+    addrs = [eip] if lo <= eip < hi else []
+    for w in words:
+        if lo <= w < hi and w not in addrs:
+            addrs.append(w)
+    addrs = addrs[:40]
+    lines = ['eip=%08x esp=%08x%s' % (eip, esp, '' if lo <= eip < hi else ' (not in the dash: kernel or library)')]
+    if addrs:
+        out = subprocess.run([os.path.join(LLVM_BIN, 'llvm-symbolizer.exe'), '--obj=' + exe, '--functions=linkage',
+                              '--demangle'] + ['0x%x' % a for a in addrs], capture_output=True, text=True).stdout
+        for a, s in zip(addrs, out.strip().split('\n\n')):
+            lines.append('  %08x  %s' % (a, s.replace('\n', '  ')[:200]))
+    if crash_lines:
+        lines.append('the console stopped with a bug check (a crash); the fault was')
+        lines += crash_lines
+    return lines
+
+
+# ---- the window ---------------------------------------------------------------
+
+def screenshot(pid, path):
+    try:
+        from PIL import Image
+    except ImportError:
+        return False
+    import ctypes.wintypes as wt
+    user32, gdi32 = ctypes.WinDLL('user32'), ctypes.WinDLL('gdi32')
+    found = []
+
+    @ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+    def each(h, _):
+        p = wt.DWORD()
+        user32.GetWindowThreadProcessId(h, ctypes.byref(p))
+        if p.value == pid and user32.IsWindowVisible(h):
+            found.append(h)
+        return True
+    user32.EnumWindows(each, 0)
+    if not found:
+        return False
+    hwnd = found[0]
+    r = wt.RECT()
+    user32.GetClientRect(hwnd, ctypes.byref(r))
+    w, h = r.right, r.bottom
+    if w <= 0 or h <= 0:
+        return False
+    hdc = user32.GetDC(hwnd)
+    mem = gdi32.CreateCompatibleDC(hdc)
+    bmp = gdi32.CreateCompatibleBitmap(hdc, w, h)
+    gdi32.SelectObject(mem, bmp)
+    user32.PrintWindow(hwnd, mem, 3)
+    header = struct.pack('<IiiHHIIiiII', 40, w, -h, 1, 32, 0, 0, 0, 0, 0, 0)
+    buf = ctypes.create_string_buffer(w * h * 4)
+    gdi32.GetDIBits(mem, bmp, 0, h, buf, ctypes.create_string_buffer(header, 44), 0)
+    Image.frombuffer('RGBA', (w, h), buf, 'raw', 'BGRA', 0, 1).convert('RGB').save(path)
+    gdi32.DeleteObject(bmp)
+    gdi32.DeleteDC(mem)
+    user32.ReleaseDC(hwnd, hdc)
+    return True
+
+
+# ---- the run -----------------------------------------------------------------------
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('script', nargs='?', default=os.path.join(ROOT, 'tests', 'xemu', 'basic.txt'))
+    ap.add_argument('--xbe')
+    ap.add_argument('--xemu')
+    ap.add_argument('--config', default=os.path.join(os.environ.get('APPDATA', ''), 'xemu', 'xemu', 'xemu.toml'))
+    ap.add_argument('--hd', action='store_true')
+    ap.add_argument('--timeout', type=int, default=300)
+    ap.add_argument('--stall', type=int, default=40)
+    ap.add_argument('--boot', type=int, default=25)
+    ap.add_argument('--keep', action='store_true')
+    args = ap.parse_args()
+
+    candidates = [args.xbe] if args.xbe else [os.path.join(ROOT, 'build', 'vs-rxdk', 'Release', 'default.xbe'),
+                                              os.path.join(ROOT, 'build', 'rxdk', 'default.xbe')]
+    candidates = [c for c in candidates if c and os.path.exists(c)]
+    if not candidates:
+        sys.exit('no default.xbe: build the Xbox version first')
+    xbe = max(candidates, key=os.path.getmtime)
+    exe = os.path.join(os.path.dirname(xbe), 'default.exe')
+    if not os.path.exists(exe):
+        sys.exit('no %s beside the XBE (for the symbols)' % exe)
+    sym = symbols(exe, ['g_nTestLine', 'g_dwTestHeartbeat', 'g_nTestResult'])
+    lo, hi = text_range(xbe)
+
+    paths = toml_paths(args.config)
+    for key in ('bootrom_path', 'flashrom_path', 'eeprom_path', 'hdd_path'):
+        if not os.path.exists(paths.get(key, '')):
+            sys.exit('%s: no %s (set it up in xemu first, or pass --config)' % (args.config, key))
+    xemu = args.xemu or os.path.join(os.path.dirname(paths['bootrom_path']), 'xemu.exe')
+    if not os.path.exists(xemu):
+        sys.exit('no xemu.exe at %s (pass --xemu)' % xemu)
+
+    # A work folder without spaces: xemu splits its own path at them.
+    work = tempfile.mkdtemp(prefix='uxtest_')
+    print('work folder:', work)
+    print('testing', xbe)
+    try:
+        iso = build_disc(work, xbe, args.script)
+        files = {}
+        for key, name in (('bootrom_path', 'mcpx.bin'), ('flashrom_path', 'bios.bin'),
+                          ('eeprom_path', 'eeprom.bin'), ('hdd_path', 'hdd.qcow2')):
+            files[key] = os.path.join(work, name)
+            shutil.copy(paths[key], files[key])
+        if args.hd:
+            eeprom_allow_hd(files['eeprom_path'])
+        shutil.copy(xemu, os.path.join(work, 'xemu.exe'))
+        config = os.path.join(work, 'xemu.toml')
+        with open(config, 'w') as f:
+            f.write("[general]\nshow_welcome = false\n\n[display.ui]\naspect_ratio = 'native'\n\n"
+                    "[net]\nenable = false\n\n[sys]\nmem_limit = '64'\n%s\n[sys.files]\n"
+                    % ("avpack = 'hdtv'\n" if args.hd else ''))
+            for key, value in files.items():
+                f.write("%s = '%s'\n" % (key, value))
+            f.write("dvd_path = '%s'\n" % iso)
+
+        si = subprocess.STARTUPINFO()
+        si.dwFlags = 1          # STARTF_USESHOWWINDOW
+        si.wShowWindow = 4      # SW_SHOWNOACTIVATE (minimizing xemu crashes it)
+        log = open(os.path.join(work, 'xemu.log'), 'w')
+        proc = subprocess.Popen([os.path.join(work, 'xemu.exe'), '-config_path', config, '-dvd_path', iso, '-s'],
+                                cwd=work, startupinfo=si, stdout=log, stderr=subprocess.STDOUT,
+                                creationflags=0x00004000)   # BELOW_NORMAL: xemu is heavy
+        verdict, stack = watch(proc, sym, exe, lo, hi, args, work)
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        log.close()
+
+        text = fatx.read_file(files['hdd_path'], 'E', '/uxtest/log.txt')
+        print('\n---- E:\\uxtest\\log.txt' + ('' if text is not None else ' (none)'))
+        if text:
+            print(text.decode('latin-1').replace('\r\n', '\n').rstrip())
+        if stack:
+            print('\n---- where the dash was stuck')
+            print('\n'.join(stack))
+        if text and b'PASS' in text and verdict != 'hang':
+            verdict = 'pass'
+        print('\n==== %s' % verdict.upper())
+        return 0 if verdict == 'pass' else 1
+    finally:
+        if args.keep:
+            print('kept', work)
+        else:
+            shutil.rmtree(work, ignore_errors=True)
+
+
+def watch(proc, sym, exe, lo, hi, args, work):
+    """('pass' | 'fail' | 'hang' | 'timeout' | 'exited', the stack if stuck)."""
+    start = time.time()
+    last_progress = time.time()
+    last = None
+    dbg = Debugger()
+    # (Not a touch until it has booted: a stop in the BIOS can hold the
+    # console long enough to miss the disc.)
+    time.sleep(args.boot)
+    last_progress = time.time()
+    try:
+        return watching(proc, sym, exe, lo, hi, args, work, dbg, start, last_progress, last)
+    finally:
+        dbg.drop()
+
+
+def watching(proc, sym, exe, lo, hi, args, work, dbg, start, last_progress, last):
+    while True:
+        if proc.poll() is not None:
+            return ('pass' if last and last[2] == 1 else 'exited'), None
+        now = time.time()
+        counters = read_counters(dbg, sym)
+        if counters is not None:
+            line, beat, result = counters
+            if result == 1:
+                try:
+                    proc.wait(timeout=20)   # (it powers off)
+                except subprocess.TimeoutExpired:
+                    pass
+                return 'pass', None
+            if result == 2:
+                return 'fail', None
+            if counters != last:
+                if last is None or line != last[0]:
+                    print('  %5.0fs  line %s' % (now - start, line + 1 if line is not None and line >= 0 else '-'))
+                last = counters
+                last_progress = now
+        if now - last_progress > args.stall:
+            shot = os.path.join(work, 'hang.png')
+            stack = capture_stack(dbg, exe, lo, hi)
+            if screenshot(proc.pid, shot):
+                stack.append('(screenshot: %s; run with --keep to keep it)' % shot)
+            return 'hang', stack
+        if now - start > args.timeout:
+            return 'timeout', capture_stack(dbg, exe, lo, hi)
+        time.sleep(3)
+
+
+if __name__ == '__main__':
+    sys.exit(main())

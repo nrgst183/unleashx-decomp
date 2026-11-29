@@ -1153,8 +1153,9 @@ static void UnlockPendingItem(CXmlElement *element)
 // (a held direction) takes the time between them, at an even pace, so the
 // list moves steadily instead of in bursts. For a list, m_fScrollSpeed is
 // the glide's 60 Hz frames left and m_fScrollRemaining its length.)
-#define GLIDE_FRAMES 8.0f
+#define GLIDE_FRAMES 6.0f
 #define GLIDE_FOLLOW_MS 200
+#define GLIDE_SNAP_MS 45
 void CMenu::StartScroll(int direction)
 {
 	if (!m_bSmoothScroll)
@@ -1167,6 +1168,16 @@ void CMenu::StartScroll(int direction)
 		DWORD since = now - m_dwLastGlide;
 		float frames = GLIDE_FRAMES;
 		m_bGlideEven = since < GLIDE_FOLLOW_MS;
+		// Steps closer than this (a trigger held down) can't show a slide: it
+		// would always trail the selection. The list jumps instead.
+		if (since < GLIDE_SNAP_MS)
+		{
+			m_dwLastGlide = now;
+			m_nScrollDirection = 0;
+			m_fScrollSpeed = 0.0f;
+			m_fScrollRemaining = 0.0f;
+			return;
+		}
 		if (m_bGlideEven)
 		{
 			frames = (float)since * (FRAME_TUNED_HZ / 1000.0f);
@@ -1755,10 +1766,18 @@ HRESULT CMenu::ProcessAction(int *action)
 			return E_FAIL;
 
 		case INPUT_LTRIGGER:
+			// (Not in the original: a trigger held hard for a while moves
+			// several items at a time; see CGamepadInput::m_nSteps.)
+			for (int step = 1; step < g_gamepadInput.m_nSteps; step++)
+				SelectPrevious();
+			return SelectPrevious();
 		case INPUT_UP:
 			return SelectPrevious();
 
 		case INPUT_RTRIGGER:
+			for (int step = 1; step < g_gamepadInput.m_nSteps; step++)
+				SelectNext();
+			return SelectNext();
 		case INPUT_DOWN:
 			return SelectNext();
 

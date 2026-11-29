@@ -100,6 +100,8 @@ extern BOOL g_bDriveFMapped;       // 0x0026BBF4
 extern BOOL g_bDriveGMapped;       // 0x0027637C
 inline BOOL IsDriveFMapped() { return g_bDriveFMapped; }   // 0x000AA690
 inline BOOL IsDriveGMapped() { return g_bDriveGMapped; }   // 0x000AA68A
+// G: mounted if it exists and is formatted (no setting needed). Drives.cpp
+BOOL ProbeDriveG();
 void SetDriveFMapped(BOOL mapped); // 0x000AB8F3
 void SetDriveGMapped(BOOL mapped); // 0x000AB8D1
 

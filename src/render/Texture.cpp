@@ -253,19 +253,60 @@ HRESULT CaptureBackBuffer(IDirect3DTexture8 **texture, BOOL backBuffer)
 	return hr;
 }
 
+#ifndef UX_WIN32
+// (Not in the original.) Whether the screen the last program left (its
+// AvSetSavedDataAddress) is a real frame buffer: in RAM, a surface, of a
+// screen's size and a frame buffer's format, its pixels in RAM too. The
+// kernel keeps only what that program marked persistent; a program that
+// left a pointer to anything else (some homebrew SDKs' D3D) left the next
+// one reading whatever was there since, and the copy below then ran off
+// into memory: a hang, or garbage drawn in the fade-in.
+static BOOL IsSavedScreenValid(const void *saved)
+{
+	MEMORYSTATUS memory;
+	memory.dwLength = sizeof(memory);
+	GlobalMemoryStatus(&memory);
+	DWORD ram = memory.dwTotalPhys > 64u * 1024 * 1024 ? 128u * 1024 * 1024 : 64u * 1024 * 1024;
+	DWORD address = (DWORD)(uintptr_t)saved;
+	if ((address & 3) != 0 || address < 0x80000000u || address >= 0x80000000u + ram - 0x14)
+		return FALSE;
+	const DWORD *fields = (const DWORD *)saved;   // Common, Data, Lock, Format, Size
+	if ((fields[0] & D3DCOMMON_TYPE_MASK) != D3DCOMMON_TYPE_SURFACE || fields[4] == 0)
+		return FALSE;
+	DWORD width = (fields[4] & D3DSIZE_WIDTH_MASK) + 1;
+	DWORD height = ((fields[4] & D3DSIZE_HEIGHT_MASK) >> D3DSIZE_HEIGHT_SHIFT) + 1;
+	DWORD pitch = (((fields[4] & D3DSIZE_PITCH_MASK) >> D3DSIZE_PITCH_SHIFT) + 1) * 64;
+	DWORD format = (fields[3] >> 8) & 0xFF;   // linear R5G6B5, A8R8G8B8, X1R5G5B5, X8R8G8B8
+	if (format != 0x11 && format != 0x12 && format != 0x1C && format != 0x1E)
+		return FALSE;
+	DWORD bytes = format == 0x12 || format == 0x1E ? 4 : 2;
+	if (width < 320 || width > 1920 || height < 240 || height > 1088 || pitch < width * bytes)
+		return FALSE;
+	DWORD data = fields[1] & 0x0FFFFFFF;   // (physical)
+	return data < ram && pitch * height <= ram - data;
+}
+#endif
+
 // 0x0009F23D
 HRESULT CaptureSavedScreen(IDirect3DTexture8 **texture, IDirect3DDevice8 * /*device*/)
 {
 	IDirect3DSurface8 *saved = (IDirect3DSurface8 *)AvGetSavedDataAddress();
 	if (saved == NULL)
 		return S_OK;
+#ifndef UX_WIN32
+	if (!IsSavedScreenValid(saved))
+		return S_OK;   // (no fade from it)
+#endif
 	D3DSURFACE_DESC desc;
 	saved->GetDesc(&desc);
 	if (desc.Width != 0 && desc.Height != 0)
 	{
 		D3DDISPLAYMODE mode;
 		g_pd3dDevice->GetDisplayMode(&mode);
-		g_pd3dDevice->CreateTexture(640, 480, 1, 0, mode.Format, 0, texture);
+		// (Fix: nothing when the texture can't be made; the original used it
+		// regardless.)
+		if (FAILED(g_pd3dDevice->CreateTexture(640, 480, 1, 0, mode.Format, 0, texture)) || *texture == NULL)
+			return S_OK;
 		IDirect3DSurface8 *level = NULL;
 		(*texture)->GetSurfaceLevel(0, &level);
 		D3DXLoadSurfaceFromSurface(level, NULL, NULL, saved, NULL, NULL, D3DX_FILTER_TRIANGLE, 0);

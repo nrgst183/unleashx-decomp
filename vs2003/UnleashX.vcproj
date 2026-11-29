@@ -185,6 +185,11 @@
 					<Tool Name="VCCLCompilerTool" ObjectFile="$(IntDir)/src_app_Startup.obj"/>
 				</FileConfiguration>
 			</File>
+			<File RelativePath="..\src\app\TestScript.cpp">
+				<FileConfiguration Name="Release|Xbox">
+					<Tool Name="VCCLCompilerTool" ObjectFile="$(IntDir)/src_app_TestScript.obj"/>
+				</FileConfiguration>
+			</File>
 			<File RelativePath="..\src\app\UnleashX.cpp">
 				<FileConfiguration Name="Release|Xbox">
 					<Tool Name="VCCLCompilerTool" ObjectFile="$(IntDir)/src_app_UnleashX.obj"/>

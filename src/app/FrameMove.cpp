@@ -132,6 +132,10 @@ HRESULT CUnleashX::FrameMove()
 	DWORD now = 0;
 	now = GetTickCount();
 	int action = g_gamepadInput.GetAction();
+	// (Not in the original: the xemu test's script, if there is one.)
+	int scripted = TestScriptFrame();
+	if (scripted != 0)
+		action = scripted;
 
 	// The debug keyboard, if no gamepad/remote input.
 	if (action == INPUT_NONE)

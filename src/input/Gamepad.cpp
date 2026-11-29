@@ -18,10 +18,45 @@ static DWORD s_dwRepeats;         // 0x00278D4C
 // (Changed from the original's 0.333s, then 0.085s.) A held direction or
 // button repeats after REPEAT_FIRST, then every REPEAT_NORMAL, and after
 // REPEAT_SPEEDUP repeats every REPEAT_FAST: lists scroll briskly while held.
-#define REPEAT_FIRST 0.25f
-#define REPEAT_NORMAL 0.065f
-#define REPEAT_FAST 0.04f
-#define REPEAT_SPEEDUP 8
+#define REPEAT_FIRST 0.2f
+#define REPEAT_NORMAL 0.05f
+#define REPEAT_FAST 0.033f
+#define REPEAT_SPEEDUP 5
+
+// A held trigger's delay, by how hard it's pressed (31..255): from the
+// original's 85 ms down to 17 ms, a step each 60 Hz frame. (The original's
+// went down to 34 ms, but it ran uncapped, checking hundreds of times a
+// second, and its every-sixth-repeat bug added steps; at 60 fps that was
+// 20 steps a second, far slower than it felt on the Xbox.) Every repeat, the
+// first too: the triggers never had the long first wait.
+// (Faster again: full speed from about three quarters of the way down,
+// where it's a step every frame.)
+static float TriggerDelay(BYTE pressure)
+{
+	float t = ((float)pressure - 30.0f) / 160.0f;
+	if (t < 0.0f)
+		t = 0.0f;
+	else if (t > 1.0f)
+		t = 1.0f;
+	return (1.0f - t) * 0.085f;
+}
+
+// When a trigger was first held (0: not held), and the items a held trigger
+// moves at a time: a step each frame tops out at 60 items a second, so a
+// trigger held at full speed moves 2, then 3, then 4 at a time, half a
+// second apart.
+static DWORD s_dwTriggerSince;
+
+static int TriggerSteps(BYTE pressure)
+{
+	DWORD now = GetTickCount();
+	if (s_dwTriggerSince == 0)
+		s_dwTriggerSince = now;
+	if (TriggerDelay(pressure) > 0.0f)
+		return 1;
+	int steps = 1 + (int)((now - s_dwTriggerSince) / 500);
+	return steps > 4 ? 4 : steps;
+}
 
 // An InputAction forced through XBGAMEPAD::nAction.
 static const int s_forcedActions[14] = {
@@ -33,6 +68,7 @@ static const int s_forcedActions[14] = {
 CGamepadInput::CGamepadInput()
 {
 	m_fPadRepeats = 0.0f;
+	m_nSteps = 1;
 	m_fDelays[0] = 0.085f;
 	m_fDelays[1] = 0.333f;
 	m_fDelays[2] = 0.433f;
@@ -246,6 +282,7 @@ BOOL CGamepadInput::HasInput(XBGAMEPAD *pad)
 int CGamepadInput::GetAction()
 {
 	BOOL repeating = FALSE;
+	m_nSteps = 1;
 	m_pGamepad = GetActiveGamepad();
 	if (m_pGamepad == NULL)
 		return GetRemoteAction();
@@ -258,7 +295,7 @@ int CGamepadInput::GetAction()
 			// (Fix: the delay as it came out at 60 fps, where it was checked
 			// once a 60 Hz frame: the left stick's 25.5 ms was 33 ms. At a
 			// higher frame rate the short delays got shorter.)
-			if ((float)ceil(m_fPadDelay * FRAME_TUNED_HZ - 0.001f) / FRAME_TUNED_HZ > m_padTimer.GetElapsedSeconds())
+			if ((float)ceil(m_fPadDelay * FRAME_TUNED_HZ - 0.05f) / FRAME_TUNED_HZ > m_padTimer.GetElapsedSeconds())
 				return 0;
 			m_fPadRepeats = m_fPadRepeats + 1.0f;
 			s_dwRepeats++;
@@ -284,6 +321,7 @@ int CGamepadInput::GetAction()
 	{
 		m_fPadDelay = REPEAT_FIRST;
 		m_padTimer.Stop();
+		s_dwTriggerSince = 0;   // (released: a fresh hold starts slow)
 		m_fPadRepeats = 0.0f;
 		if (!forced)
 			return GetRemoteAction();
@@ -325,17 +363,18 @@ int CGamepadInput::GetAction()
 		return INPUT_LEFT;
 	if (pad->wButtons & 0x08)
 		return INPUT_RIGHT;
-	// The triggers repeat faster the harder they're pressed.
+	// The triggers repeat faster the harder they're pressed. (Changed: down to
+	// a step a frame at 60 fps, and on every repeat; see TriggerDelay.)
 	if (pad->bAnalogButtons[6] > 30)
 	{
-		if (m_fPadDelay >= REPEAT_NORMAL)
-			m_fPadDelay = (1.0f - (float)pad->bAnalogButtons[6] * (0.6f / 255.0f)) * 0.085f;
+		m_fPadDelay = TriggerDelay(pad->bAnalogButtons[6]);
+		m_nSteps = TriggerSteps(pad->bAnalogButtons[6]);
 		return INPUT_LTRIGGER;
 	}
 	if (pad->bAnalogButtons[7] > 30)
 	{
-		if (m_fPadDelay >= REPEAT_NORMAL)
-			m_fPadDelay = (1.0f - (float)pad->bAnalogButtons[7] * (0.6f / 255.0f)) * 0.085f;
+		m_fPadDelay = TriggerDelay(pad->bAnalogButtons[7]);
+		m_nSteps = TriggerSteps(pad->bAnalogButtons[7]);
 		return INPUT_RTRIGGER;
 	}
 	if (pad->wButtons & 0x40)

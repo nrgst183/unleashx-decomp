@@ -11,6 +11,7 @@
 
 #include "../common/FrameTime.h"
 #include "../common/XboxKernel.h"
+#include "../render/Draw.h"
 #include "../input/XBInput.h"
 #include "../render/D3D.h"
 
@@ -250,6 +251,7 @@ int CXBApplicationEx::Run()
 		{
 			LAUNCH_DATA data;
 			memset(&data, 0, sizeof(data));
+			QuiesceForLaunch();   // (not in the original; see Draw.h)
 			XLaunchNewImageA(NULL, &data);
 		}
 		if (merged.wPressedButtons & XINPUT_GAMEPAD_START)
@@ -282,5 +284,10 @@ int CXBApplicationEx::Run()
 			CD3DLock d3dLock;   // (the loaders' threads wait for the frame)
 			Render();
 		}
+		// (Not in the original.) The frame shown before the next input is
+		// read: with vsync the dash could draw a frame ahead of the screen,
+		// so a press showed two refreshes late; now one. (Outside the lock:
+		// the loaders' threads go on meanwhile.)
+		m_pd3dDevice->BlockUntilIdle();
 	}
 }

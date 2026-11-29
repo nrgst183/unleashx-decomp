@@ -314,6 +314,12 @@ private:
 	// The format, length and title of the playlist's current entry (the
 	// file's name when the stream has no title). (this in eax)
 	HRESULT UpdateSongInfo(wchar_t *title, DWORD *length);   // 0x000D8AD8
+	// (Not in the original.) The XACT engine and sound bank, made the first
+	// time a WMA plays rather than at startup (see Init); S_OK if ready.
+	HRESULT StartEngine();
+	std::string m_strBankPath;             // the sound bank Init was given
+	BOOL m_bEngineTried;                   // StartEngine has run (and m_hrEngine is its result)
+	HRESULT m_hrEngine;
 };
 
 // Unused: CDDACopy, a CAppFrame listing the CD's tracks (no constructor

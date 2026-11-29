@@ -53,6 +53,10 @@ void ScaleRectToScreen(int *rect);                                       // 0x00
 D3DPRESENT_PARAMETERS *PacedPresentParameters(const D3DPRESENT_PARAMETERS *params, D3DPRESENT_PARAMETERS *out);
 // Device::Reset with those. (Draw.cpp)
 HRESULT ResetDevice(const D3DPRESENT_PARAMETERS *params);
+// (Not in the original.) Before handing the Xbox to another program: waits
+// for the GPU to finish everything, so no frame is left queued for a
+// vertical blank when the next program sets the GPU up. (Draw.cpp)
+void QuiesceForLaunch();
 
 // A D3DMATRIX that scales, rotates (radians, about X, Y and Z) and
 // translates. The original takes matrix in esi.

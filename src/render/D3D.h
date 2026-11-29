@@ -255,6 +255,7 @@ struct IDirect3DDevice8
 	HRESULT SetTransform(DWORD state, const float *matrix);
 	HRESULT SetMaterial(const D3DMATERIAL8 *material);
 	HRESULT BlockUntilVerticalBlank();
+	void BlockUntilIdle();
 	HRESULT Swap(DWORD flags);
 	HRESULT SetSoftDisplayFilter(BOOL enable);
 	// Keeps the current frame on screen through the next program's start.

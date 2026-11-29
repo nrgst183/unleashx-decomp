@@ -80,6 +80,9 @@ public:
 	CXBStopWatch m_unknownTimer;      // +0x68
 	DWORD m_unknown88;                // +0x88
 	float m_fDelays[6];               // +0x8C copies of the delays used (not read)
+	// (Not in the original.) How many items the last action moves: more
+	// than 1 for a trigger held down hard for a while (GetAction).
+	int m_nSteps;
 
 private:
 	// The gamepad (remote) to read: the remembered port if it's still

@@ -613,6 +613,14 @@ D3DPRESENT_PARAMETERS *PacedPresentParameters(const D3DPRESENT_PARAMETERS *param
 	return out;
 }
 
+void QuiesceForLaunch()
+{
+	if (g_pd3dDevice == NULL)
+		return;
+	CD3DLock d3dLock;   // (no loader thread queues more meanwhile)
+	g_pd3dDevice->BlockUntilIdle();
+}
+
 HRESULT ResetDevice(const D3DPRESENT_PARAMETERS *params)
 {
 	D3DPRESENT_PARAMETERS paced;

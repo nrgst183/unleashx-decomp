@@ -1,0 +1,232 @@
+// (Not in the original.) A test script for the dash, run by
+// tools/xemu_test.py: when the dash boots from a disc holding
+// D:\uxtest\script.txt, it follows the script, one command a line:
+//
+//   wait <ms>                   do nothing for that long
+//   press <action> [n] [gap]    an input action (A, B, UP, DOWN, LTRIGGER...),
+//                               n times (1), gap ms apart (150)
+//   hold <action> <ms>          the action every frame for that long
+//   launch <path>               launch the XBE as the menu does (the launch
+//                               screen, then the handover); the script goes
+//                               on when the dash starts again
+//   log <text>                  a line in the log
+//   end                         "PASS" in the log, then power off
+//
+// Blank lines and lines starting with '#' are skipped. What happens goes to
+// E:\uxtest\log.txt; E:\uxtest\state.txt holds the next line across a
+// launch. g_nTestLine, g_dwTestHeartbeat and g_nTestResult let the harness
+// follow it through the debugger while it runs. Without the script none of
+// this does anything.
+#include "UnleashX.h"
+
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include "../common/FileUtil.h"
+#include "../common/StrUtil.h"
+#include "../input/Gamepad.h"
+#include "../settings/AppSettings.h"
+#include "../system/SystemControl.h"
+
+int g_nTestLine = -1;            // the script line being run (-1: no script)
+DWORD g_dwTestHeartbeat;         // frames since the dash started
+int g_nTestResult;               // 0 running, 1 passed, 2 failed
+
+static const char SCRIPT_PATH[] = "D:\\uxtest\\script.txt";
+static const char TEST_DIR[] = "E:\\uxtest";
+static const char LOG_PATH[] = "E:\\uxtest\\log.txt";
+static const char STATE_PATH[] = "E:\\uxtest\\state.txt";
+
+static BOOL s_bStarted;
+static std::vector<std::string> s_lines;
+static DWORD s_dwStart;          // this boot's start (ms)
+static DWORD s_dwStepStart;      // when the current command began
+static int s_nDone;              // presses made of the current command
+
+static void TestLog(const char *format, ...)
+{
+	std::string text;
+	va_list args;
+	va_start(args, format);
+	StrFormatV(text, format, args);
+	va_end(args);
+	FILE *file = fopen(LOG_PATH, "ab");
+	if (file == NULL)
+		return;
+	fprintf(file, "%6lu %s\r\n", (unsigned long)(GetTickCount() - s_dwStart), text.c_str());
+	fclose(file);
+}
+
+static void SaveState(int line)
+{
+	char text[16];
+	sprintf(text, "%d", line);
+	WriteTextFile(STATE_PATH, text, FALSE);
+}
+
+static int ActionByName(const std::string &name)
+{
+	static const struct
+	{
+		const char *name;
+		int action;
+	} s_actions[] = {
+		{"A", INPUT_A}, {"B", INPUT_B}, {"X", INPUT_X}, {"Y", INPUT_Y}, {"START", INPUT_START},
+		{"BACK", INPUT_BACK}, {"WHITE", INPUT_WHITE}, {"BLACK", INPUT_BLACK}, {"LTRIGGER", INPUT_LTRIGGER},
+		{"RTRIGGER", INPUT_RTRIGGER}, {"UP", INPUT_UP}, {"DOWN", INPUT_DOWN}, {"LEFT", INPUT_LEFT},
+		{"RIGHT", INPUT_RIGHT},
+	};
+	for (size_t i = 0; i < sizeof(s_actions) / sizeof(s_actions[0]); i++)
+		if (StrCmpNoCase(name.c_str(), s_actions[i].name) == 0)
+			return s_actions[i].action;
+	return 0;
+}
+
+static void Fail(const char *why)
+{
+	TestLog("FAIL line %d: %s", g_nTestLine + 1, why);
+	g_nTestResult = 2;
+	DeleteFileA(STATE_PATH);
+}
+
+static void Start()
+{
+	s_bStarted = TRUE;
+	if (!g_pSettings->m_bRunFromDVD || !FileExists(SCRIPT_PATH))
+		return;
+	std::string script = ReadTextFile(SCRIPT_PATH);
+	size_t at = 0;
+	while (at <= script.size())
+	{
+		size_t end = script.find('\n', at);
+		if (end == std::string::npos)
+			end = script.size();
+		std::string line = script.substr(at, end - at);
+		StrTrim(line);
+		s_lines.push_back(line);
+		at = end + 1;
+	}
+	CreateDirectoryTree(TEST_DIR);
+	s_dwStart = GetTickCount();
+	std::string state = ReadTextFile(STATE_PATH);
+	if (state.size() != 0)
+	{
+		g_nTestLine = atoi(state.c_str());
+		TestLog("returned: the dash started again, going on at line %d", g_nTestLine + 1);
+	}
+	else
+	{
+		g_nTestLine = 0;
+		TestLog("start: %d lines", (int)s_lines.size());
+	}
+	s_dwStepStart = GetTickCount();
+	s_nDone = 0;
+}
+
+static void Next()
+{
+	g_nTestLine++;
+	s_dwStepStart = GetTickCount();
+	s_nDone = 0;
+}
+
+int TestScriptFrame()
+{
+	g_dwTestHeartbeat++;
+	if (!s_bStarted)
+		Start();
+	if (g_nTestLine < 0 || g_nTestResult != 0)
+		return 0;
+	while (g_nTestLine < (int)s_lines.size())
+	{
+		const std::string &line = s_lines[g_nTestLine];
+		if (line.size() == 0 || line[0] == '#')
+		{
+			Next();
+			continue;
+		}
+		size_t space = line.find(' ');
+		std::string command = StrToLower(line.substr(0, space));
+		std::string rest = space == std::string::npos ? "" : line.substr(space + 1);
+		StrTrim(rest);
+		DWORD elapsed = GetTickCount() - s_dwStepStart;
+
+		if (command == "log")
+		{
+			TestLog("%s", rest.c_str());
+			Next();
+			continue;
+		}
+		if (command == "wait")
+		{
+			if (elapsed < (DWORD)atoi(rest.c_str()))
+				return 0;
+			Next();
+			continue;
+		}
+		if (command == "press" || command == "hold")
+		{
+			char name[32] = {0};
+			int count = 1, gap = 150;
+			sscanf(rest.c_str(), "%31s %d %d", name, &count, &gap);
+			int action = ActionByName(name);
+			if (action == 0)
+			{
+				Fail("unknown action");
+				return 0;
+			}
+			if (command == "hold")
+			{
+				// (count is the time here)
+				if (elapsed >= (DWORD)count)
+				{
+					TestLog("held %s %d ms", name, count);
+					Next();
+					continue;
+				}
+				return action;
+			}
+			if (s_nDone >= count)
+			{
+				TestLog("pressed %s x%d", name, count);
+				Next();
+				continue;
+			}
+			if (elapsed < (DWORD)(s_nDone * gap))
+				return 0;
+			s_nDone++;
+			return action;
+		}
+		if (command == "launch")
+		{
+			if (!FileExists(rest.c_str()))
+			{
+				Fail("no such XBE");
+				return 0;
+			}
+			TestLog("launch %s", rest.c_str());
+			SaveState(g_nTestLine + 1);
+			LaunchXbe(rest.c_str(), NULL, -1, NULL);
+			// (LaunchXbe returns only when the launch failed.)
+			Fail("the launch returned");
+			return 0;
+		}
+		if (command == "end")
+		{
+			TestLog("PASS");
+			g_nTestResult = 1;
+			DeleteFileA(STATE_PATH);
+			Sleep(500);
+			SmcPowerOff();
+			return 0;
+		}
+		Fail("unknown command");
+		return 0;
+	}
+	Fail("the script ended without 'end'");
+	return 0;
+}

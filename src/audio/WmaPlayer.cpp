@@ -34,6 +34,8 @@ CWMAPlayer::CWMAPlayer()
 	m_dwSoundtrackId = (DWORD)-1;
 	m_bStarted = FALSE;
 	m_bReady = FALSE;
+	m_bEngineTried = FALSE;
+	m_hrEngine = E_FAIL;
 	m_nState = PLAYER_STOPPED;
 	memset(&m_clock, 0, sizeof(m_clock));
 	m_pEngine = NULL;
@@ -79,10 +81,29 @@ CWMAPlayer::~CWMAPlayer()
 }
 
 // 0x000D8836
+// (Changed: the XACT engine is made the first time a WMA plays, in
+// StartEngine, not here at startup. RXDK's XACT sometimes stopped the console
+// (a debug break in XACTEngineCreate) while the dash started, on the music
+// thread, whether or not any WMA was ever played. The sound bank only has to
+// be there.)
 HRESULT CWMAPlayer::Init(const char *path)
 {
-	if (path == NULL || strlen(path) == 0)
+	if (path == NULL || strlen(path) == 0 || !FileExists(path))
 		return E_FAIL;
+	m_strBankPath = path;
+	m_bReady = TRUE;
+	m_bStarted = FALSE;
+	return S_OK;
+}
+
+// Init as the original did it, the first time it's needed.
+HRESULT CWMAPlayer::StartEngine()
+{
+	if (m_bEngineTried)
+		return m_hrEngine;
+	m_bEngineTried = TRUE;
+	m_hrEngine = E_FAIL;
+	const char *path = m_strBankPath.c_str();
 	QueryPerformanceFrequency(&m_clock.frequency);
 	XACT_RUNTIME_PARAMETERS params;
 	memset(&params, 0, sizeof(params));
@@ -117,8 +138,11 @@ HRESULT CWMAPlayer::Init(const char *path)
 	IXACTEngine_RegisterNotification(m_pEngine, &desc);
 	desc.wType = eXACTNotification_StreamDataAvailable;
 	IXACTEngine_RegisterNotification(m_pEngine, &desc);
-	m_bReady = TRUE;
-	m_bStarted = FALSE;
+	// Speakers set while there was no engine yet (5.1).
+	if (m_mixBins.dwMixBinCount != 0 && m_pSoundSource == NULL &&
+	    SUCCEEDED(IXACTEngine_CreateSoundSource(m_pEngine, XACT_FLAG_SOUNDSOURCE_2D, &m_pSoundSource)))
+		IXACTSoundSource_SetMixBins(m_pSoundSource, &m_mixBins);
+	m_hrEngine = S_OK;
 	return S_OK;
 }
 
@@ -161,6 +185,8 @@ HRESULT CWMAPlayer::UpdateSongInfo(wchar_t *title, DWORD *length)
 // copied to Z:\tmp.wma. (Quirk: the path's _strdup copy is never freed.)
 HRESULT CWMAPlayer::Open(const char *file)
 {
+	if (FAILED(StartEngine()))
+		return E_FAIL;
 	m_dwSoundtrackId = (DWORD)-1;
 	Stop();
 	if (m_pPlayList != NULL)
@@ -206,6 +232,8 @@ HRESULT CWMAPlayer::Open(const char *file)
 // songId 0: the whole soundtrack.
 HRESULT CWMAPlayer::OpenSoundtrackSong(DWORD soundtrackId, DWORD songId, DWORD index)
 {
+	if (FAILED(StartEngine()))
+		return E_FAIL;
 	Stop();
 	BOOL wholeSoundtrack = FALSE;
 	s_dwPlayListSong = 0;
@@ -428,6 +456,8 @@ void CWMAPlayer::SetSpeakerConfig(const DSMIXBINS *mixBins)
 		for (UINT i = 0; i < m_mixBins.dwMixBinCount; i++)
 			m_mixBinPairs[i] = mixBins->lpMixBinVolumePairs[i];
 		m_mixBins.lpMixBinVolumePairs = m_mixBinPairs;
+		if (m_pEngine == NULL)
+			return;   // (StartEngine sets them up)
 		if (m_pSoundSource != NULL ||
 		    SUCCEEDED(IXACTEngine_CreateSoundSource(m_pEngine, XACT_FLAG_SOUNDSOURCE_2D, &m_pSoundSource)))
 		{

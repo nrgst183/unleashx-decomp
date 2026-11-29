@@ -4,6 +4,7 @@
 #include <cstring>
 
 #include "../common/XboxKernel.h"
+#include "../render/Draw.h"
 #include "../settings/AppSettings.h"
 
 #define SMBUS_SMC 0x20
@@ -194,6 +195,7 @@ HRESULT RebootToDashboard()
 {
 	LAUNCH_DATA launchData;
 	memset(&launchData, 0, sizeof(launchData));
+	QuiesceForLaunch();   // (not in the original; see Draw.h)
 	XLaunchNewImageA(NULL, &launchData);
 	return E_FAIL;
 }
@@ -201,5 +203,6 @@ HRESULT RebootToDashboard()
 // 0x0008FA6A
 void LaunchDefaultDashboard()
 {
+	QuiesceForLaunch();   // (not in the original; see Draw.h)
 	XLaunchNewImageA(NULL, NULL);
 }

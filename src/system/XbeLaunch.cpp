@@ -8,6 +8,7 @@
 #include "../common/FileUtil.h"
 #include "../common/StrUtil.h"
 #include "../common/XboxKernel.h"
+#include "../render/Draw.h"
 #include "Storage.h"
 #include "XbeLaunch.h"
 
@@ -144,9 +145,11 @@ DWORD LaunchXbeImage(const char *path, const char *args)
 		info.titleId = 0;
 		info.gameRegion = 0;
 		ReadXbeInfo(path, &info);
+		QuiesceForLaunch();   // (not in the original; see Draw.h)
 		XWriteTitleInfoAndRebootA(fileName.c_str(), devicePath.c_str(), LDT_TITLE, info.titleId,
 		                          (PLAUNCH_DATA)&data);
 	}
+	QuiesceForLaunch();   // (not in the original; see Draw.h)
 	return XLaunchNewImageA(launchPath.c_str(), NULL);
 }
 
@@ -176,6 +179,7 @@ DWORD LaunchXbeWithData(const char *path, LAUNCH_DATA *launchData)
 	WriteTextFile("Z:\\LaunchXbe.txt", text.c_str(), FALSE);
 	if (!FileExists(path))
 		WriteTextFile("Z:\\NotExist.txt", text.c_str(), FALSE);
+	QuiesceForLaunch();   // (not in the original; see Draw.h)
 	XWriteTitleInfoAndRebootA(fileName.c_str(), devicePath.c_str(), type, info.titleId, launchData);
 	return 0;
 }
@@ -184,6 +188,7 @@ DWORD LaunchXbeWithData(const char *path, LAUNCH_DATA *launchData)
 DWORD LaunchXbeWithLaunchData(const char *path, LAUNCH_DATA *launchData)
 {
 	if (path == NULL || strlen(path) == 0)
+		QuiesceForLaunch();   // (not in the original; see Draw.h)
 		return XLaunchNewImageA(NULL, launchData);
 	std::string launchPath, devicePath;
 	NTSTATUS status;
@@ -191,6 +196,7 @@ DWORD LaunchXbeWithLaunchData(const char *path, LAUNCH_DATA *launchData)
 		return 0;
 	if (status != 0)
 		return status | LAUNCH_LINK_FAILED;
+	QuiesceForLaunch();   // (not in the original; see Draw.h)
 	return XLaunchNewImageA(launchPath.c_str(), launchData);
 }
 

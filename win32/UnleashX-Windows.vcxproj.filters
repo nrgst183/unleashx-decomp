@@ -183,6 +183,9 @@
     <ClCompile Include="..\src\app\Startup.cpp">
       <Filter>src\app</Filter>
     </ClCompile>
+    <ClCompile Include="..\src\app\TestScript.cpp">
+      <Filter>src\app</Filter>
+    </ClCompile>
     <ClCompile Include="..\src\app\UnleashX.cpp">
       <Filter>src\app</Filter>
     </ClCompile>

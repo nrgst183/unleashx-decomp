@@ -1,0 +1,20 @@
+# The basic xemu run (tools/xemu_test.py): the menu, held scrolling, then
+# launching an XBE twice and coming back each time. The XBE launched is the
+# dash itself from the test disc: an RXDK program started right after the
+# dash, through the same launch path (launch screen, handover) as any game.
+wait 4000
+log the menu is up
+press DOWN 3
+press UP 3
+hold RTRIGGER 1500
+hold LTRIGGER 1500
+hold DOWN 1000
+press B
+wait 1000
+log launch 1
+launch D:\default.xbe
+wait 3000
+log launch 2
+launch D:\default.xbe
+wait 3000
+end

@@ -214,6 +214,28 @@ app "launched" restarts the dash), flashing, locking the hard disk, memory
 units, soundtracks and WMA music (MP3 plays), XMV/WMV videos, TrueType skin
 fonts, and anything the dash draws into a texture rather than the screen.
 
+## Testing in xemu
+
+`python tools/xemu_test.py` runs the Xbox build in xemu through a script and
+prints PASS or FAIL (exit code 0 for a pass):
+
+```sh
+python tools/xemu_test.py                      # tests/xemu/basic.txt
+python tools/xemu_test.py my-script.txt --hd   # another script, in 720p
+```
+
+It makes a test disc (the built `default.xbe`, `assets/disc` and the script)
+and starts xemu with copies of the BIOS, EEPROM and hard disk named in your
+`xemu.toml`, so your own disk is never written. The dash follows the script
+(`src/app/TestScript.cpp`; the commands are listed there: `wait`, `press`,
+`hold`, `launch`, `log`, `end`), logging to `E:\uxtest\log.txt`. A `launch`
+goes through the menu's launch path, and the script carries on when the dash
+starts again, so launching and coming back are tested too. The debugger
+(`xemu -s`) watches the script's progress; if the dash stops moving, its
+stack is printed and the run counts as a hang. Needs RXDK (for `xdvdfs` and
+the LLVM tools) and Pillow. The script does nothing unless the dash boots
+from a disc that has `uxtest\script.txt`.
+
 ## Running it
 
 **xemu**: set the disc image as the DVD (Machine → Load Disc) and boot. xemu

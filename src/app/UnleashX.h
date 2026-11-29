@@ -230,6 +230,9 @@ void AddRecentItem(const char *path, const char *name, int region);   // 0x000E1
 // Shows the loading screen and starts path (an XBE); returns only on
 // failure. region: the game's region (-1 = read it from the XBE).
 BOOL LaunchXbe(const char *path, const char *name, int region, const char *args);   // 0x000E4691
+// (Not in the original.) The test script's input action for this frame, or
+// 0; it runs only from a disc with D:\uxtest\script.txt. (TestScript.cpp)
+int TestScriptFrame();
 // The skin's loading screen before path starts: its preview video, or the
 // loading picture fading in, with "Loading..." and the title (name, else
 // the XBE's) when ShowInfo is set. A or START cuts it short. See

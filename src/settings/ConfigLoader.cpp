@@ -135,7 +135,7 @@ unsigned __stdcall ConfigLoaderThread(void *param)
 		MountDrive('F');
 		if (settings->m_prefs.m_bEnableDriveG)
 			MountDrive('G');
-		else
+		else if (!ProbeDriveG())   // (not in the original: found by itself)
 			UnmountDrive('G');
 	}
 	else
