@@ -125,13 +125,17 @@ static float s_fSpinStep = 0.0087266462f;   // 0x0026CBF8 half a degree
 // The orb turns half a degree a frame in the direction the menu moved
 // (g_fGlobeSpin, set by FrameMove), for 30 frames counted down every 5 ms
 // or more; then slowly (1/45 of that) the same way.
+// (Change: both run at twice the original's 60 Hz pace: the 15 degree spin
+// takes a quarter second, and the slow turn is twice as fast.)
+#define ORB_SPEED 2.0f
+
 static void UpdateOrbSpin(int selected)
 {
 	float delta;
 	if (g_fGlobeSpin == 0.0f)
 	{
 		s_fSpinFrames = 0.0f;
-		delta = s_fSpinStep * (1.0f / 45.0f) * s_fSpinDirection;
+		delta = s_fSpinStep * (1.0f / 45.0f) * s_fSpinDirection * ORB_SPEED;
 	}
 	else
 	{
@@ -152,7 +156,7 @@ static void UpdateOrbSpin(int selected)
 			// (Fix: the countdown and the turn go by time. The original
 			// counted a frame off every frame more than 5 ms apart, so the
 			// 15 degree spin took half a second at 60 fps and less faster.)
-			float frames = FrameScale();
+			float frames = FrameScale() * ORB_SPEED;
 			if (frames > s_fSpinFrames)
 				frames = s_fSpinFrames;
 			s_fSpinFrames -= frames;
@@ -167,7 +171,7 @@ static void UpdateOrbSpin(int selected)
 			s_fOrbAngle += s_fSpinStep * s_fLastSpin * frames;
 			return;
 		}
-		delta = s_fSpinStep * g_fGlobeSpin;
+		delta = s_fSpinStep * g_fGlobeSpin * ORB_SPEED;
 	}
 	s_fOrbAngle += FrameStep(delta);
 }
