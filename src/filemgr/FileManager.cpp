@@ -455,6 +455,15 @@ unsigned __stdcall CFileManager::CollectThread(void *param)
 }
 
 // 0x00127052 (this in eax)
+// (Not in the original.) Nothing open holds on to the panes' items (a menu,
+// a message, the keyboard, the viewer or player, a file operation), so a
+// pane may be listed again.
+BOOL CFileManager::PanesIdle() const
+{
+	return m_nState == FMSTATE_BROWSE && !m_bMenuOpen && m_pSortMenu == NULL && !m_bMessageShown &&
+	       !m_bKeyboardOpen && !g_bFileViewerOpen && !g_bFileAudioPlayer && g_nFileOperationType == 6;
+}
+
 HRESULT CFileManager::Render()
 {
 	if (!m_bInitialized)
@@ -475,17 +484,15 @@ HRESULT CFileManager::Render()
 		return S_OK;
 	}
 
-	// (Not in the original.) New, gone or changed files show by themselves,
-	// while nothing open holds on to the panes' items.
-	if (m_nState == FMSTATE_BROWSE && !m_bMenuOpen && m_pSortMenu == NULL && !m_bMessageShown && !m_bKeyboardOpen &&
-	    !g_bFileViewerOpen && !g_bFileAudioPlayer && g_nFileOperationType == 6)
+	// (Not in the original.) New, gone or changed files show by themselves.
+	if (PanesIdle())
 	{
 		m_panes[0].WatchForChanges();
 		m_panes[1].WatchForChanges();
 	}
 
 	IFileFolder *pane = ActivePane();
-	BOOL frames =m_bDrawBorder || m_pBackground == NULL;
+	BOOL frames = m_bDrawBorder || m_pBackground == NULL;
 	float innerX = m_fX + s_fMarginX;
 	float innerWidth = m_fWidth - s_fMarginX * 2.0f;
 

@@ -700,7 +700,6 @@ void CFileManager::OnMenu(IFileFolder *pane)
 			break;
 		std::string path = FolderOf(pane);
 		path.append(pane->m_pCurrent->GetName());
-		std::string message;
 		if (StrCmpNoCase(StrLeft(path, 2), "D:") == 0)
 		{
 			ShowMessage("The patched copy can't be written to the disc. Copy the game to the hard disk first.",
@@ -721,10 +720,9 @@ void CFileManager::OnMenu(IFileFolder *pane)
 			            "the flicker filter.", GetString(STR_ERROR), MSGBOX_BUTTONS_OK);
 			break;
 		}
-		size_t slash = patched.rfind('\\');
+		std::string message;
 		StrFormat(message, "Wrote %s with flicker filter %d (%d place%s patched).",
-		          patched.substr(slash == std::string::npos ? 0 : slash + 1).c_str(), level, places,
-		          places == 1 ? "" : "s");
+		          GetPathFileName(patched.c_str(), FALSE).c_str(), level, places, places == 1 ? "" : "s");
 		ShowMessage(message.c_str(), GetString(STR_SUCCESS), MSGBOX_BUTTONS_OK);
 		break;
 	}

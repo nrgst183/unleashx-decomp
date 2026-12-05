@@ -101,6 +101,7 @@ public:
 
 	// The pane with the input.
 	IFileFolder *ActivePane() { return m_nActivePane == 0 ? (IFileFolder *)&m_panes[0] : (IFileFolder *)&m_panes[1]; }
+	BOOL PanesIdle() const;   // (not in the original) see FileManager.cpp
 	IFileFolder *OtherPane() { return m_nActivePane == 0 ? (IFileFolder *)&m_panes[1] : (IFileFolder *)&m_panes[0]; }
 
 	DWORD m_unknown004;                // +0x004

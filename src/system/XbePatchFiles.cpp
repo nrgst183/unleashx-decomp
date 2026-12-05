@@ -60,6 +60,7 @@ BOOL ReadXbeIds(const char *xbePath, DWORD *titleId, DWORD *gameRegion)
 	return TRUE;
 }
 
+// (Not CopyFileA: the host build's is a stub, and the unit tests copy.)
 static BOOL CopyFileBytes(const char *from, const char *to)
 {
 	FILE *in = fopen(from, "rb");
@@ -352,15 +353,9 @@ struct SPatchCommand
 
 static BOOL ReadPatchFile(const char *patchPath, SPatchFileInfo *info, std::vector<SPatchCommand> *commands)
 {
-	FILE *file = fopen(patchPath, "rb");
-	if (file == NULL)
+	std::string text = ReadTextFile(patchPath);
+	if (text.size() == 0)
 		return FALSE;
-	std::string text;
-	char buffer[4096];
-	size_t read;
-	while ((read = fread(buffer, 1, sizeof(buffer), file)) != 0)
-		text.append(buffer, read);
-	fclose(file);
 
 	info->title = "Unknown";
 	info->titleId = "Unknown";
@@ -405,8 +400,7 @@ static BOOL ReadPatchFile(const char *patchPath, SPatchFileInfo *info, std::vect
 	StrTrim(info->title);
 	StrTrim(info->titleId);
 	StrTrim(info->author);
-	for (size_t i = 0; i < info->titleId.size(); i++)
-		info->titleId[i] = (char)toupper((unsigned char)info->titleId[i]);
+	StrMakeUpper(info->titleId);
 	return commands->size() != 0;
 }
 
@@ -419,12 +413,10 @@ BOOL ReadPatchFileInfo(const char *patchPath, SPatchFileInfo *info)
 static std::string InFolder(const char *folder, const std::string &name)
 {
 	std::string path = folder;
-	if (path.size() != 0 && path[path.size() - 1] != '\\')
-		path += '\\';
+	if (path.size() != 0)
+		StrAddBackslash(path);
 	std::string local = name;
-	for (size_t i = 0; i < local.size(); i++)
-		if (local[i] == '/')
-			local[i] = '\\';
+	StrReplaceChar(local, '/', '\\');
 	while (local.size() != 0 && local[0] == '\\')
 		local.erase(0, 1);
 	return path + local;
@@ -518,11 +510,25 @@ static BOOL WriteCertificateField(const char *path, long field, const std::strin
 	return ok;
 }
 
-static int Fail(std::string *detail, const std::string &why)
+static int Fail(std::string *detail, const std::string &why, int result = PATCHFILE_FAILED)
 {
 	if (detail != NULL)
 		*detail = why;
-	return PATCHFILE_FAILED;
+	return result;
+}
+
+// Whether the XBE at path is the patch's game (info->found gets its ID).
+// (A patch without a title ID may change, but not copy, an XBE.)
+static BOOL IsPatchGame(SPatchFileInfo *info, const std::string &path, BOOL anyGame, BOOL unknownFits)
+{
+	info->found = TitleIdText(path.c_str());
+	return anyGame || (unknownFits && info->titleId == "UNKNOWN") || info->found == info->titleId;
+}
+
+static int WrongGame(std::string *detail, const SPatchFileInfo *info)
+{
+	return Fail(detail, "This patch is for title ID " + info->titleId + "; the game's is " + info->found + ".",
+	            PATCHFILE_WRONG_GAME);
 }
 
 int ApplyPatchFile(const char *patchPath, const char *folder, SPatchFileInfo *info, std::string *detail)
@@ -544,16 +550,8 @@ int ApplyPatchFile(const char *patchPath, const char *folder, SPatchFileInfo *in
 			continue;
 		hasCopies = TRUE;
 		std::string from = InFolder(folder, c.fields[0]), to = InFolder(folder, c.fields[1]);
-		if (EndsWithXbe(c.fields[0]) && FileExists(from.c_str()))
-		{
-			info->found = TitleIdText(from.c_str());
-			if (!anyGame && info->found != info->titleId)
-			{
-				if (detail != NULL)
-					*detail = "This patch is for title ID " + info->titleId + "; the game's is " + info->found + ".";
-				return PATCHFILE_WRONG_GAME;
-			}
-		}
+		if (EndsWithXbe(c.fields[0]) && FileExists(from.c_str()) && !IsPatchGame(info, from, anyGame, FALSE))
+			return WrongGame(detail, info);
 		if (FileExists(from.c_str()) && !FileExists(to.c_str()))
 		{
 			if (!CopyFileBytes(from.c_str(), to.c_str()))
@@ -562,13 +560,10 @@ int ApplyPatchFile(const char *patchPath, const char *folder, SPatchFileInfo *in
 		}
 	}
 	if (hasCopies && !copied)
-	{
-		if (detail != NULL)
-			*detail = "The patch has been applied already.";
-		return PATCHFILE_ALREADY;
-	}
+		return Fail(detail, "The patch has been applied already.", PATCHFILE_ALREADY);
 
-	// The XBE the changes are made to: the patch's game.
+	// The XBE the changes are made to: the patch's game (each looked at once).
+	std::string checked;
 	for (size_t i = 0; i < commands.size(); i++)
 	{
 		const SPatchCommand &c = commands[i];
@@ -576,15 +571,13 @@ int ApplyPatchFile(const char *patchPath, const char *folder, SPatchFileInfo *in
 		    !EndsWithXbe(c.fields[0]))
 			continue;
 		std::string path = InFolder(folder, c.fields[0]);
+		if (StrCmpNoCase(path.c_str(), checked.c_str()) == 0)
+			continue;
 		if (!FileExists(path.c_str()))
 			return Fail(detail, c.fields[0] + " isn't in this folder.");
-		info->found = TitleIdText(path.c_str());
-		if (!anyGame && info->titleId != "UNKNOWN" && info->found != info->titleId)
-		{
-			if (detail != NULL)
-				*detail = "This patch is for title ID " + info->titleId + "; the game's is " + info->found + ".";
-			return PATCHFILE_WRONG_GAME;
-		}
+		if (!IsPatchGame(info, path, anyGame, TRUE))
+			return WrongGame(detail, info);
+		checked = path;
 	}
 
 	// The changes, then the moves, renames and deletes.

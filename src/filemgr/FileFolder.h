@@ -8,6 +8,7 @@
 // "/C/Apps" is C:\Apps (see CFileFolder::ToXboxPath).
 #pragma once
 
+#include <set>
 #include <string>
 #include <vector>
 
@@ -241,7 +242,7 @@ public:
 	DWORD m_dwNextWatch;
 	std::string m_strKeepName;         // LoadList highlights this again
 	int m_nKeepRow;                    // at this row of the pane
-	std::vector<std::string> m_keepMarks;   // and marks these again
+	std::set<std::string> m_keepMarks;   // and marks these again
 
 private:
 	static unsigned __stdcall LoadThread(void *param);           // 0x0012612A

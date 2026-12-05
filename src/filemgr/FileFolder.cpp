@@ -1025,14 +1025,8 @@ void CFileFolder::LoadList()
 				int top = (int)i - m_nKeepRow;
 				m_topStack[m_nLevel] = top > 0 ? top : 0;
 			}
-			for (size_t j = 0; j < m_keepMarks.size(); j++)
-			{
-				if (m_keepMarks[j] == name)
-				{
-					item->m_bMarked = TRUE;
-					break;
-				}
-			}
+			if (m_keepMarks.count(name) != 0)
+				item->m_bMarked = TRUE;
 		}
 	}
 
@@ -1192,7 +1186,7 @@ void CFileFolder::WatchForChanges()
 			}
 			for (size_t i = 0; i < m_items.size(); i++)
 				if (m_items[i]->m_bMarked && !m_items[i]->m_bParent)
-					m_keepMarks.push_back(m_items[i]->GetName());
+					m_keepMarks.insert(m_items[i]->GetName());
 			Reload();
 		}
 		m_dwNextWatch = now + 2000;

@@ -355,7 +355,11 @@ void StopSkinSensors()
 {
 	s_bSensorStop = TRUE;
 	if (s_hSensorThread != NULL)
+	{
 		WaitForSingleObject(s_hSensorThread, 500);   // (a reading under way: at most ~20 ms)
+		CloseHandle(s_hSensorThread);
+		s_hSensorThread = NULL;
+	}
 }
 
 // SMART reports Celsius; values over 90 are taken to be Fahrenheit.
