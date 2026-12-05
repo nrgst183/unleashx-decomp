@@ -112,6 +112,15 @@ HRESULT CWAVPlayer::Open(const char *file)
 		m_bReady = TRUE;
 		return E_FAIL;
 	}
+	// (Fix: the pump divides its buffer size by nBlockAlign and the length by
+	// the byte rate, so a header with either zero, or a block bigger than the
+	// pump's buffer, crashed or stalled it.)
+	if (m_wfx.nBlockAlign == 0 || m_wfx.nBlockAlign > 0x2000 || m_wfx.nAvgBytesPerSec == 0)
+	{
+		CloseHandle(handle);
+		m_bReady = TRUE;
+		return E_FAIL;
+	}
 	if (header.fmtSize != formatSize)
 		SetFilePointer(handle, header.fmtSize - formatSize, NULL, FILE_CURRENT);
 

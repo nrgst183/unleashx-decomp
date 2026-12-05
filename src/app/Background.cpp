@@ -234,6 +234,18 @@ HRESULT CUnleashX::RenderBackground()
 		device->SetTextureStageState(0, D3DTSS_ADDRESSV, D3DTADDRESS_CLAMP);
 		device->SetRenderState(D3DRS_EDGEANTIALIAS, TRUE);
 		device->SetTransform(D3DTS_WORLD, XDK_CAST(const D3DMATRIX *, m_globeMatrix));
+		// (Fix: the fog set below, before the globe too. It's drawn with
+		// the last frame's fog; the first frame had none, so the menu came
+		// up bright, then dimmed.)
+		{
+			float fogStart = 5.0f;
+			float fogEnd = 100.0f;
+			device->SetRenderState(D3DRS_FOGENABLE, g_skin.m_bFog);
+			device->SetRenderState(D3DRS_FOGCOLOR, g_colorScheme.AMBIENT_FOGCOLOR);
+			device->SetRenderState(D3DRS_FOGTABLEMODE, D3DFOG_LINEAR);
+			device->SetRenderState(D3DRS_FOGSTART, *(DWORD *)&fogStart);
+			device->SetRenderState(D3DRS_FOGEND, *(DWORD *)&fogEnd);
+		}
 		m_outerSphereMesh.Render(0x30);
 		device->SetRenderState(D3DRS_EDGEANTIALIAS, FALSE);
 

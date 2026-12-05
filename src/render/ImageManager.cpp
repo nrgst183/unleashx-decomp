@@ -67,6 +67,7 @@ IDirect3DTexture8 *CImageManager::Load(const char *path, UINT width, UINT height
 // 0x0013A320
 IDirect3DTexture8 *CImageManager::Find(const char *path)
 {
+	CD3DLock d3dLock;   // (fix: the saves scan's Load changes the map on its thread)
 	std::map<std::string, IDirect3DTexture8 *>::iterator it = m_textures.find(path);
 	return it != m_textures.end() ? it->second : NULL;
 }
@@ -74,6 +75,7 @@ IDirect3DTexture8 *CImageManager::Find(const char *path)
 // 0x0013A2C5
 BOOL CImageManager::Remove(const char *path)
 {
+	CD3DLock d3dLock;   // (fix: as Find)
 	std::map<std::string, IDirect3DTexture8 *>::iterator it = m_textures.find(path);
 	if (it == m_textures.end())
 		return FALSE;

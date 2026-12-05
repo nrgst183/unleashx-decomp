@@ -189,16 +189,135 @@ static void UpdateDriveTexts()
 	}
 }
 
+// (Not in the original.) The sensors are read on a thread of their own: each
+// SMBus read waits 10 ms first and the SMART read waits on the disk, so read
+// on the render thread they cost a dropped frame or two each refresh. The
+// texts are set here from the values it keeps (SetText stays on this thread).
+// A sensor is read only once a skin has asked for it.
+enum
+{
+	SENSOR_TEMPS,   // the CPU and motherboard temperatures (every 5 s)
+	SENSOR_HDD,     // the hard disk's SMART temperature (every 15 s)
+	SENSOR_FAN,     // the fan speed (every 15 s)
+	SENSOR_LINK,    // the network link (every 2.5 s): XNetGetEthernetLinkStatus
+	                // can take seconds while the network starts, and on the
+	                // menu's first frame it held the screen black that long
+	SENSOR_COUNT
+};
+static volatile LONG s_lSensorWanted[SENSOR_COUNT];
+static volatile LONG s_lSensorRead[SENSOR_COUNT];   // set by the thread, cleared once shown
+static const DWORD s_dwSensorPeriod[SENSOR_COUNT] = {5000, 15000, 15000, 2500};
+static volatile float s_fCpuTemp, s_fMbTemp;
+static volatile LONG s_lHddTemp, s_lFanSpeed;
+static volatile DWORD s_dwLinkStatus;   // (none until the thread's first reading)
+static HANDLE s_hSensorThread;
+static volatile BOOL s_bSensorStop;   // (StopSkinSensors)
+
+static void ReadSensor(int sensor)
+{
+	if (sensor == SENSOR_TEMPS)
+	{
+		s_fCpuTemp = ReadTemperature(TRUE, TRUE);
+		s_fMbTemp = ReadTemperature(FALSE, TRUE);
+	}
+	else if (sensor == SENSOR_HDD)
+		s_lHddTemp = GetHddTemperature();
+	else if (sensor == SENSOR_FAN)
+		s_lFanSpeed = GetFanSpeed();
+	else
+		s_dwLinkStatus = XNetGetEthernetLinkStatus();
+}
+
+static DWORD s_dwSensorNext[SENSOR_COUNT];   // (the next reading, without the thread)
+
+static unsigned __stdcall SensorThread(void *)
+{
+	DWORD next[SENSOR_COUNT] = {0};
+	BOOL seen[SENSOR_COUNT] = {FALSE};
+	while (!s_bSensorStop)
+	{
+		for (int i = 0; i < SENSOR_COUNT; i++)
+		{
+			DWORD now = GetTickCount();
+			if (!s_lSensorWanted[i])
+				continue;
+			if (!seen[i] && i != SENSOR_LINK)
+			{
+				// (The first reading was made when it was asked for.)
+				seen[i] = TRUE;
+				next[i] = now + s_dwSensorPeriod[i];
+				continue;
+			}
+			seen[i] = TRUE;
+			if ((LONG)(now - next[i]) < 0)
+				continue;
+			next[i] = now + s_dwSensorPeriod[i];
+			ReadSensor(i);
+			s_lSensorRead[i] = 1;   // (after the values: x86 keeps the stores in order)
+		}
+		Sleep(100);
+	}
+	return 0;
+}
+
+// TRUE when there's a new reading of the sensor to show. The first is read
+// here, so the text is there at once; then the thread keeps them coming.
+static BOOL SensorReading(int sensor)
+{
+	DWORD now = GetTickCount();
+	if (!s_lSensorWanted[sensor])
+	{
+		// (The link only on the thread: its first reading can take seconds.)
+		if (sensor != SENSOR_LINK)
+			ReadSensor(sensor);
+		s_dwSensorNext[sensor] = now + s_dwSensorPeriod[sensor];
+		s_lSensorWanted[sensor] = 1;
+		if (s_hSensorThread == NULL && !s_bSensorStop)
+		{
+			s_hSensorThread = (HANDLE)_beginthreadex(NULL, 0x4000, SensorThread, NULL, 0, NULL);
+			if (s_hSensorThread != NULL)
+				SetThreadPriority(s_hSensorThread, -1);   // (below normal)
+		}
+		return sensor != SENSOR_LINK;
+	}
+	if (s_hSensorThread == NULL)
+	{
+		// (No thread: read here, as the original did.)
+		if ((LONG)(now - s_dwSensorNext[sensor]) < 0)
+			return FALSE;
+		s_dwSensorNext[sensor] = now + s_dwSensorPeriod[sensor];
+		ReadSensor(sensor);
+		return TRUE;
+	}
+	// (A reading made between these two lines waits for the next one.)
+	if (!s_lSensorRead[sensor])
+		return FALSE;
+	s_lSensorRead[sensor] = 0;
+	return TRUE;
+}
+
+void StopSkinSensors()
+{
+	s_bSensorStop = TRUE;
+	if (s_hSensorThread != NULL)
+	{
+		WaitForSingleObject(s_hSensorThread, 500);   // (a reading under way: at most ~20 ms)
+		CloseHandle(s_hSensorThread);
+		s_hSensorThread = NULL;
+	}
+}
+
 // --- Network ----------------------------------------------------------------
 
 static void UpdateNetworkTexts()
 {
 	wchar_t text[101];
-	DWORD link = XNetGetEthernetLinkStatus();
+	SensorReading(SENSOR_LINK);   // (kept read on the sensor thread)
+	DWORD link = s_dwLinkStatus;
 
 	if (!IsNetworkReady())
 	{
-		if (IsEthernetLinkUp())
+		if (link & XNET_ETHERNET_LINK_ACTIVE)
 		{
 			ToWide(GetIPAddressString(), text);
 			SetText(TEXT_IP, text);
@@ -253,114 +372,6 @@ static void SetTemperatureTexts(float celsius, int idC, int idF)
 	SetText(idF, text);
 }
 
-// (Not in the original.) The sensors are read on a thread of their own: each
-// SMBus read waits 10 ms first and the SMART read waits on the disk, so read
-// on the render thread they cost a dropped frame or two each refresh. The
-// texts are set here from the values it keeps (SetText stays on this thread).
-// A sensor is read only once a skin has asked for it.
-enum
-{
-	SENSOR_TEMPS,   // the CPU and motherboard temperatures (every 5 s)
-	SENSOR_HDD,     // the hard disk's SMART temperature (every 15 s)
-	SENSOR_FAN,     // the fan speed (every 15 s)
-	SENSOR_COUNT
-};
-static volatile LONG s_lSensorWanted[SENSOR_COUNT];
-static volatile LONG s_lSensorRead[SENSOR_COUNT];   // set by the thread, cleared once shown
-static const DWORD s_dwSensorPeriod[SENSOR_COUNT] = {5000, 15000, 15000};
-static volatile float s_fCpuTemp, s_fMbTemp;
-static volatile LONG s_lHddTemp, s_lFanSpeed;
-static HANDLE s_hSensorThread;
-static volatile BOOL s_bSensorStop;   // (StopSkinSensors)
-
-static void ReadSensor(int sensor)
-{
-	if (sensor == SENSOR_TEMPS)
-	{
-		s_fCpuTemp = ReadTemperature(TRUE, TRUE);
-		s_fMbTemp = ReadTemperature(FALSE, TRUE);
-	}
-	else if (sensor == SENSOR_HDD)
-		s_lHddTemp = GetHddTemperature();
-	else
-		s_lFanSpeed = GetFanSpeed();
-}
-
-static DWORD s_dwSensorNext[SENSOR_COUNT];   // (the next reading, without the thread)
-
-static unsigned __stdcall SensorThread(void *)
-{
-	DWORD next[SENSOR_COUNT] = {0};
-	BOOL seen[SENSOR_COUNT] = {FALSE};
-	while (!s_bSensorStop)
-	{
-		for (int i = 0; i < SENSOR_COUNT; i++)
-		{
-			DWORD now = GetTickCount();
-			if (!s_lSensorWanted[i])
-				continue;
-			if (!seen[i])
-			{
-				// (The first reading was made when it was asked for.)
-				seen[i] = TRUE;
-				next[i] = now + s_dwSensorPeriod[i];
-				continue;
-			}
-			if ((LONG)(now - next[i]) < 0)
-				continue;
-			next[i] = now + s_dwSensorPeriod[i];
-			ReadSensor(i);
-			s_lSensorRead[i] = 1;   // (after the values: x86 keeps the stores in order)
-		}
-		Sleep(100);
-	}
-	return 0;
-}
-
-// TRUE when there's a new reading of the sensor to show. The first is read
-// here, so the text is there at once; then the thread keeps them coming.
-static BOOL SensorReading(int sensor)
-{
-	DWORD now = GetTickCount();
-	if (!s_lSensorWanted[sensor])
-	{
-		ReadSensor(sensor);
-		s_dwSensorNext[sensor] = now + s_dwSensorPeriod[sensor];
-		s_lSensorWanted[sensor] = 1;
-		if (s_hSensorThread == NULL && !s_bSensorStop)
-		{
-			s_hSensorThread = (HANDLE)_beginthreadex(NULL, 0x4000, SensorThread, NULL, 0, NULL);
-			if (s_hSensorThread != NULL)
-				SetThreadPriority(s_hSensorThread, -1);   // (below normal)
-		}
-		return TRUE;
-	}
-	if (s_hSensorThread == NULL)
-	{
-		// (No thread: read here, as the original did.)
-		if ((LONG)(now - s_dwSensorNext[sensor]) < 0)
-			return FALSE;
-		s_dwSensorNext[sensor] = now + s_dwSensorPeriod[sensor];
-		ReadSensor(sensor);
-		return TRUE;
-	}
-	// (A reading made between these two lines waits for the next one.)
-	if (!s_lSensorRead[sensor])
-		return FALSE;
-	s_lSensorRead[sensor] = 0;
-	return TRUE;
-}
-
-void StopSkinSensors()
-{
-	s_bSensorStop = TRUE;
-	if (s_hSensorThread != NULL)
-	{
-		WaitForSingleObject(s_hSensorThread, 500);   // (a reading under way: at most ~20 ms)
-		CloseHandle(s_hSensorThread);
-		s_hSensorThread = NULL;
-	}
-}
 
 // SMART reports Celsius; values over 90 are taken to be Fahrenheit.
 static void UpdateHddTemperature()
@@ -629,7 +640,9 @@ static void BuildNewsText()
 		return;
 
 	std::string str = title->GetValue();
-	MultiByteToWideChar(CP_ACP, 0, str.c_str(), (int)str.size(), s_pszNewsText, 100);
+	// (Fix: as the others below. The original converted the first with the
+	// code page into 100 characters, so a longer headline came out empty.)
+	StrUtf8ToWide(str.c_str(), s_pszNewsText, 100 - 1);
 	while ((item = s_pNewsChannel->GetNextChild()) != NULL)
 	{
 		title = item->FindFirstChild("Title");

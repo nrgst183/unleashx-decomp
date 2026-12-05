@@ -784,10 +784,14 @@ HRESULT CSkinBrowser::ProcessInput(int *action, SGamepadState **pad)
 // inside with the skin.xml is moved up. 0 when done. 0x000F73C6
 static unsigned __stdcall InstallSkinThread(void *param)
 {
-	const char *path = (const char *)param;
+	// (Fix: the thread owns its copy of the path. The original passed a
+	// _strdup it never freed; then the caller's buffer, gone if the thread
+	// started late.)
+	std::string *path = (std::string *)param;
 	if (path == NULL)
 		return 1;
-	std::string zipFile = path;   // (fix: no leaked _strdup copy)
+	std::string zipFile = *path;
+	delete path;
 	std::string folder = GetPathDirectory(zipFile.c_str());
 	Sleep(100);
 	HZIP zip = OpenZip((void *)zipFile.c_str(), 0, ZIP_FILENAME);
@@ -1132,14 +1136,12 @@ HRESULT CSkinBrowser::RenderOnline()
 					s_bPreviewNext = TRUE;
 					m_pSession->Get(skin.thumb.c_str(), FALSE);
 				}
-				// (The path's buffer goes to the thread; it's copied there
-				// after a moment.)
-				s_hInstallThread = (HANDLE)_beginthreadex(NULL, 0, InstallSkinThread, (void *)path.c_str(), 0, NULL);
+				std::string *owned = new std::string(path);
+				s_hInstallThread = (HANDLE)_beginthreadex(NULL, 0, InstallSkinThread, owned, 0, NULL);
 				if (s_hInstallThread != NULL && s_hInstallThread != INVALID_HANDLE_VALUE)
-				{
 					m_bInstalling = TRUE;
-					Sleep(5);
-				}
+				else
+					delete owned;
 			}
 		}
 		else

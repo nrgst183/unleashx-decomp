@@ -265,12 +265,16 @@ int ParseUrl(const char *url, SUrl *out)
 	}
 
 	// host:port
-	int colon = StrFind(rest, ":", 0);
+	// (Fix: the ':' was searched in the whole rest, so a colon in the path,
+	// as in "http://host/wiki/Foo:Bar", was taken as the port separator. Only
+	// the host part, up to the first '/', is searched.)
+	int hostEnd = StrFind(rest, "/", 0);
+	if (hostEnd == -1)
+		hostEnd = (int)rest.size();
+	int colon = StrFind(StrLeft(rest, hostEnd), ":", 0);
 	if (colon != -1)
 	{
-		int slash = StrFind(rest, "/", 0);
-		if (slash == -1)
-			slash = (int)rest.size();
+		int slash = hostEnd;
 		part = StrMid(rest, colon + 1, slash - colon - 1);
 		long port = atol(part.c_str());
 		if (port != 0)
@@ -780,13 +784,18 @@ DWORD CInternetSession::Download()
 		{
 			m_bSavedToFile = TRUE;
 			m_strBody.erase();
-			if (file != INVALID_HANDLE_VALUE)
-				CloseHandle(file);
 		}
 	}
 	else
 	{
 		status = 404;
+	}
+	// (Fix: the file was only closed on the non-cancel path, so a cancel, or
+	// a failed write, leaked the handle and kept the file locked.)
+	if (file != INVALID_HANDLE_VALUE)
+	{
+		CloseHandle(file);
+		file = INVALID_HANDLE_VALUE;
 	}
 	m_nStatus = status;
 	if (!toFile && status < 303)

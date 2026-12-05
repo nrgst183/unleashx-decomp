@@ -11,18 +11,28 @@
 // g_strMediaPath; fails if it can't be opened. (src in esi, dst in edi)
 HRESULT XBUtil_FindMediaFile(char *dst, const char *src)
 {
-	if (src == NULL || dst == NULL)
+	if (src == NULL || dst == NULL || src[0] == 0)
 		return E_INVALIDARG;
-	strcpy(dst, src);
+	// (Fix: the original strcpy'd and sprintf'd into dst unbounded, read src[1]
+	// of an empty name, and formatted a message into a 340-byte buffer it never
+	// used. Every caller's buffer is at least MAX_PATH.)
 	if (src[1] != ':')
-		sprintf(dst, "%s%s", g_strMediaPath, src);
+	{
+		size_t mediaLen = strlen(g_strMediaPath);
+		if (mediaLen + strlen(src) >= MAX_PATH)
+			return E_INVALIDARG;
+		strcpy(dst, g_strMediaPath);
+		strcpy(dst + mediaLen, src);
+	}
+	else
+	{
+		if (strlen(src) >= MAX_PATH)
+			return E_INVALIDARG;
+		strcpy(dst, src);
+	}
 	HANDLE file = CreateFileA(dst, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
 	if (file == INVALID_HANDLE_VALUE)
-	{
-		char message[340];
-		sprintf(message, "XBUtil_FindMediaFile(): Could not find file [%s]\n", src);
 		return 0x82000004;
-	}
 	CloseHandle(file);
 	return S_OK;
 }
@@ -54,9 +64,13 @@ static BOOL FixupTags(CXBPackedResource *resource, DWORD sysSize)
 		return FALSE;
 	DWORD *data = (DWORD *)resource->m_pSysMemData;
 	DWORD count = data[0];
-	if (count > (sysSize - 4) / sizeof(XBRESOURCE))
+	// (Fix: also needs room for the NULL-named entry after the last tag, which
+	// GetData's search runs to; the original could read past the table.)
+	if (count >= (sysSize - 4) / sizeof(XBRESOURCE))
 		return FALSE;
 	XBRESOURCE *tags = (XBRESOURCE *)(data + 1);
+	if (tags[count].strName != NULL)
+		return FALSE;
 	for (DWORD i = 0; i < count; i++)
 	{
 		DWORD name = (DWORD)(uintptr_t)tags[i].strName;
@@ -120,9 +134,17 @@ HRESULT CXBPackedResource::Create(const char *fileName, DWORD numResourceTags, v
 		Destroy();
 		return E_OUTOFMEMORY;
 	}
-	ReadFile(file, m_pSysMemData, m_dwSysMemDataSize, &read, NULL);
-	ReadFile(file, m_pVidMemData, m_dwVidMemDataSize, &read, NULL);
+	// (Fix: the original ignored the byte counts, so a truncated file left
+	// uninitialized memory to be used as resources.)
+	BOOL readSys = ReadFile(file, m_pSysMemData, m_dwSysMemDataSize, &read, NULL) && read == m_dwSysMemDataSize;
+	BOOL readVid = readSys && (m_dwVidMemDataSize == 0 ||
+	               (ReadFile(file, m_pVidMemData, m_dwVidMemDataSize, &read, NULL) && read == m_dwVidMemDataSize));
 	CloseHandle(file);
+	if (!readSys || !readVid)
+	{
+		Destroy();
+		return E_FAIL;
+	}
 	if (xpr1 && !FixupTags(this, m_dwSysMemDataSize))
 	{
 		Destroy();

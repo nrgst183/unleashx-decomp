@@ -178,11 +178,24 @@ static void Next()
 	s_nDone = 0;
 }
 
+DWORD g_dwBootTicks[BOOT_STEPS];
+
 int TestScriptFrame()
 {
 	g_dwTestHeartbeat++;
 	if (!s_bStarted)
 		Start();
+	static BOOL s_bBootLogged;
+	if (!s_bBootLogged && g_dwBootTicks[BOOT_MENU_SHOWN] != 0 && s_lines.size() != 0)
+	{
+		s_bBootLogged = TRUE;
+		const DWORD *t = g_dwBootTicks;
+		TestLog("startup (ms after main): device %lu, config %lu, menu built %lu, splash done %lu, resources %lu, "
+		        "menu shown %lu", t[1] - t[0], t[2] - t[0], t[3] - t[0], t[4] - t[0], t[5] - t[0], t[6] - t[0]);
+		// (The next frame: the menu's first one drawn.)
+		TestLog("startup: main %lu ms after power-on; the menu's first frame done %lu ms after main", t[0],
+		        GetTickCount() - t[0]);
+	}
 	if (g_nTestLine < 0 || g_nTestResult != 0)
 		return 0;
 	while (g_nTestLine < (int)s_lines.size())

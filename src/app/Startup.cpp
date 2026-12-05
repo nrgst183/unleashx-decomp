@@ -54,6 +54,7 @@ unsigned __stdcall StartupThread(void *)
 			g_soundEffects.Load("Ambient", ambient.c_str(), &g_pApp->m_pBackgroundSound);
 	}
 	WaitForSingleObject(thread, 120000);
+	g_dwBootTicks[BOOT_MENU_BUILT] = GetTickCount();
 	CloseHandle(thread);
 	_endthreadex(0);
 	return 0;

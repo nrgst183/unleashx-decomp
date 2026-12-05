@@ -263,7 +263,7 @@ BOOL CMusicSetting::Save()
 	BOOL ok = TRUE;
 	BOOL changed = FALSE;
 	BOOL needRestart = FALSE;
-	char message[100];   // Quirk: some failures show it uninitialized
+	char message[512];   // (fix: 100, overrun by a long path) Quirk: some failures show it uninitialized
 	if (!m_bModified)
 		return TRUE;
 

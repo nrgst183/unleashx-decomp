@@ -139,7 +139,7 @@ DWORD LaunchXbeImage(const char *path, const char *args)
 		SXbeLaunchData data;
 		memset(&data, 0, sizeof(data));
 		data.magic = XBE_LAUNCH_ARGS_MAGIC;
-		strcpy(data.path, args);
+		strncpy(data.path, args, sizeof(data.path) - 1);   // (fix: a long command line overran it)
 		data.type = XBE_LAUNCH_ARGS;
 		SXbeInfo info;
 		info.titleId = 0;
@@ -188,8 +188,10 @@ DWORD LaunchXbeWithData(const char *path, LAUNCH_DATA *launchData)
 DWORD LaunchXbeWithLaunchData(const char *path, LAUNCH_DATA *launchData)
 {
 	if (path == NULL || strlen(path) == 0)
+	{
 		QuiesceForLaunch();   // (not in the original; see Draw.h)
 		return XLaunchNewImageA(NULL, launchData);
+	}
 	std::string launchPath, devicePath;
 	NTSTATUS status;
 	if (!MapXbeFolder(path, launchPath, devicePath, &status))

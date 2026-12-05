@@ -727,3 +727,19 @@ DWORD GetFileSizeKB(const char *path)
 	CloseHandle(file);
 	return (low >> 10) | ((DWORD)high << 22);
 }
+
+BOOL IsSafeArchiveName(const char *name)
+{
+	if (name == NULL || name[0] == 0 || name[0] == '\\' || name[0] == '/' || strchr(name, ':') != NULL)
+		return FALSE;
+	for (const char *part = name; *part != 0;)
+	{
+		size_t length = strcspn(part, "\\/");
+		if (length == 2 && part[0] == '.' && part[1] == '.')
+			return FALSE;
+		part += length;
+		if (*part != 0)
+			part++;
+	}
+	return TRUE;
+}

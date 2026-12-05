@@ -384,7 +384,11 @@ HRESULT DrawBusyBox(CXBFont *font, const wchar_t *text)
 	else if (phase == 2)
 		swprintf(line, 152, L"%ls%ls", text, L".");
 	else if (phase == 1)
+	{
 		wcsncpy(line, text, 0x96);
+		line[0x96] = 0;   // (fix: a long text left it unterminated)
+	}
+	line[151] = 0;   // (and swprintf's truncation)
 
 	float lineHeight = font->m_fScaleFactorY * font->m_fFontHeight;
 	DrawBevelBox(centerX - boxWidth * 0.5f, centerY - 5.0f - lineHeight * 0.5f, boxWidth, lineHeight + 10.0f,

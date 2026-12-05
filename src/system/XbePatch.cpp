@@ -124,22 +124,16 @@ static int ApplyXbePatch(int index, const char *xbePath)
 // or 0 on failure.
 static long PatchXbeMediaFlags(const char *xbePath, const char *hex)
 {
-	FILE *file = fopen(xbePath, "rb");
-	if (file == NULL)
-		return 0;
-	SXbeHeaderInfo info;
-	// (Neither read is checked.)
-	size_t read = fread(info.header, 1, 0x178, file);
-	fseek(file, (long)info.sizeOfImageHeader, SEEK_SET);
-	// (The certificate is read but not used.)
-	read = fread(&info.certificate, 1, sizeof(info.certificate), file);
-	(void)read;
-	fclose(file);
 	// (Fix: the certificate is where the header says, its address less the
 	// base address, as XBMC4Gamers finds it; at the image header's size only
-	// usually. The old place is kept for headers that don't say.)
+	// usually. The original also fread the header without checking it, and
+	// used the unchecked size field as the fallback offset when the file
+	// wasn't a valid XBE, so it could write at a garbage offset. That fallback
+	// and the unused reads are gone: not a valid XBE is a failure.)
 	long certificate = XbeCertificateOffset(xbePath);
-	long offset = (certificate >= 0 ? certificate : (long)info.sizeOfImageHeader) + 0x9C;
+	if (certificate < 0)
+		return 0;
+	long offset = certificate + 0x9C;
 	if (WriteXbePatchBytes(hex, xbePath, offset) != 0)
 		return 0;
 	return offset;

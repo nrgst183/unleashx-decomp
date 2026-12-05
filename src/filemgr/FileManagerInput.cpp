@@ -681,11 +681,14 @@ void CFileManager::OnMenu(IFileFolder *pane)
 		}
 		std::string backup = StrLeft(path, (int)path.size() - 4);
 		backup.append(".bak");
-		CopyFileA(path.c_str(), backup.c_str(), TRUE);
+		BOOL madeBackup = CopyFileA(path.c_str(), backup.c_str(), TRUE);
 		if (!PatchXbe(path.c_str()))
 		{
 			ShowMessage(GetStringA(STR_MSG_XBEPATCH_ERROR), GetString(STR_ERROR), MSGBOX_BUTTONS_OK);
-			DeleteFileA(backup.c_str());
+			// (Fix: only a backup made just now. One from an earlier patch is
+			// the real original.)
+			if (madeBackup)
+				DeleteFileA(backup.c_str());
 			break;
 		}
 		ShowMessage(GetStringA(STR_MSG_XBEPATCH_SUCCESS), GetString(STR_SUCCESS), MSGBOX_BUTTONS_OK);

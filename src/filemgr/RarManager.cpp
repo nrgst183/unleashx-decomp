@@ -327,7 +327,7 @@ unsigned __stdcall CRarManager::ExtractThread(void *param)
 			rar->m_bCancel = TRUE;
 			break;
 		}
-		if (!it->marked)
+		if (!it->marked || !IsSafeArchiveName(it->path.c_str()))   // (fix: nothing written outside dir)
 			continue;
 		// The entry's path under dir (':' made '_', the base folder
 		// dropped).
@@ -363,7 +363,9 @@ unsigned __stdcall CRarManager::ExtractThread(void *param)
 		rar->m_nExtracted++;
 	}
 
-	if (rar->m_nExtracted == 0 && !rar->m_bFailed)
+	if (rar->m_nExtracted == 0 && !rar->m_bFailed && rar->m_nSelected >= 0 &&
+	    rar->m_nSelected < (int)rar->m_entries.size() &&   // (fix: an empty archive)
+	    IsSafeArchiveName(rar->m_entries[rar->m_nSelected].path.c_str()))
 	{
 		// Nothing marked: the highlighted entry, under dir.
 		SRarEntry current = rar->m_entries[rar->m_nSelected];
@@ -559,6 +561,8 @@ HRESULT CRarManager::ProcessInput(int *action, SGamepadState **pad)
 
 	case INPUT_X:
 	{
+		if (m_nSelected < 0 || m_nSelected >= (int)m_entries.size())   // (fix: an empty archive)
+			break;
 		SRarEntry &entry = m_entries[m_nSelected];
 		entry.marked = !entry.marked;
 		if ((unsigned)m_nSelected >= m_entries.size() - 1)

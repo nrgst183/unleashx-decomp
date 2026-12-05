@@ -52,12 +52,12 @@ static void AddDriveColon(std::string &path)
 // rebuilt here. Returns the reply code; 0 = not implemented.
 int CFTPEventReceiver::OnSiteCommand(const char *command, std::string *reply)
 {
-	std::string text = command;
-	if (command == NULL || text.size() == 0)
+	if (command == NULL || command[0] == 0)   // (fix: checked before it's copied)
 	{
 		CancelShutdown();
 		return 0;
 	}
+	std::string text = command;
 
 	int code = 200;
 	const char *message;
@@ -216,7 +216,11 @@ int CFTPEventReceiver::OnSiteCommand(const char *command, std::string *reply)
 		}
 		part = StrMid(text, quote + 1, text.size() - (quote + 1));
 		std::string name = StrTrimRight(StrTrimLeft(part));
-		MultiByteToWideChar(CP_ACP, 0, name.c_str(), text.size() - quote, title, 0x28);
+		// (Fix: the name's own length, at most 40 characters. The original
+		// counted from the untrimmed text, reading past the name, and a
+		// longer title failed to convert and came out empty.)
+		name = StrLeft(name, 0x28);
+		MultiByteToWideChar(CP_ACP, 0, name.c_str(), (int)name.size(), title, 0x28);
 		text = StrLeft(text, quote);
 		StrReplaceAll(text, "\"", "");
 		AddDriveColon(text);

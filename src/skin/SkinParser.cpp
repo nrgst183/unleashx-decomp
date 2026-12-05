@@ -357,7 +357,9 @@ void CSkin::ParseTexts(CXmlElement *parent, const char *tag, std::vector<SSkinTe
 				{
 					if (StrFind(source, kTokens[i]) != -1)
 					{
-						StrReplaceAll(source, kTokens[i], "%s");
+						// (Fix: the first only. Each "%s" takes an argument,
+						// and the text gets just the one value.)
+						source.replace(source.find(kTokens[i]), strlen(kTokens[i]), "%s");
 						std::string token(kTokens[i] + 1, strlen(kTokens[i]) - 2);
 						id = LookupTextSource(StrToLower(token));
 						break;
@@ -1208,7 +1210,7 @@ BOOL CSkin::Parse(CXmlDocument *doc)
 		ParseShapes(element, "Shape", m_mainShapes, &m_mainOrder);
 		ParseImages(element, "Image", m_mainImages, &m_mainOrder);
 		if (m_bSortByZIndex)
-			std::sort(m_mainOrder.begin(), m_mainOrder.end(), CompareSkinZIndex);   // 0x000274D4 TODO: verify ordering of ties
+			std::stable_sort(m_mainOrder.begin(), m_mainOrder.end(), CompareSkinZIndex);   // 0x000274D4 (ties in skin order: the original's std::sort is an insertion sort for skin-sized lists, which keeps it)
 
 		m_bColorScheme = doc->FindElementRecursive("ColorScheme", NULL) != NULL;
 		if (m_bColorScheme)
@@ -1334,7 +1336,7 @@ BOOL CSkin::Parse(CXmlDocument *doc)
 		ParseTexts(element, "Text", m_musicTexts, &m_musicOrder);
 		ParseShapes(element, "Element", m_musicShapes, &m_musicOrder);
 		ParseImages(element, "Image", m_musicImages, &m_musicOrder);
-		std::sort(m_musicOrder.begin(), m_musicOrder.end(), CompareSkinZIndex);   // TODO: verify (always sorted here)
+		std::stable_sort(m_musicOrder.begin(), m_musicOrder.end(), CompareSkinZIndex);   // (ties in skin order, as above)
 
 		if (m_bMusicPlayerRelative)
 		{

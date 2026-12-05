@@ -177,6 +177,7 @@ struct WIN32_FIND_DATAA
 
 HANDLE FindFirstFileA(LPCSTR pattern, WIN32_FIND_DATAA *data);
 BOOL FindNextFileA(HANDLE find, WIN32_FIND_DATAA *data);
+BOOL FindClose(HANDLE find);
 void *XLoadSection(LPCSTR name);
 BOOL XFreeSection(LPCSTR name);
 HANDLE XGetSectionHandle(LPCSTR name);

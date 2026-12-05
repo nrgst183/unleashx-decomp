@@ -247,7 +247,8 @@ unsigned __stdcall CXipManager::ExtractThread(void *param)
 				if (!all && !it->marked)
 					continue;
 				memset(&item, 0, sizeof(item));
-				if (xip->m_archive.GetItem(it->index, &item) != S_OK || item.entry.type == XIP_TYPE_DIRECTORY)
+				if (xip->m_archive.GetItem(it->index, &item) != S_OK || item.entry.type == XIP_TYPE_DIRECTORY ||
+				    !IsSafeArchiveName(item.name))   // (fix: nothing written outside dir)
 					continue;
 				std::string path = dir;
 				path.append(item.name);
@@ -264,12 +265,13 @@ unsigned __stdcall CXipManager::ExtractThread(void *param)
 				SetFileAttributesA(path.c_str(), FILE_ATTRIBUTE_NORMAL);
 				xip->m_nExtracted++;
 			}
-			if (xip->m_nExtracted == 0 && !xip->m_bFailed)
+			if (xip->m_nExtracted == 0 && !xip->m_bFailed && xip->m_nSelected >= 0 &&
+			    xip->m_nSelected < (int)xip->m_entries.size())   // (fix: an empty archive)
 			{
 				// Nothing marked: the highlighted entry (even a folder).
 				SZipEntry current = xip->m_entries[xip->m_nSelected];
 				memset(&item, 0, sizeof(item));
-				if (xip->m_archive.GetItem(current.index, &item) == S_OK)
+				if (xip->m_archive.GetItem(current.index, &item) == S_OK && IsSafeArchiveName(item.name))
 				{
 					std::string path = dir;
 					path.append(item.name);
@@ -447,6 +449,8 @@ HRESULT CXipManager::ProcessInput(int *action, SGamepadState **pad)
 
 	case INPUT_X:
 	{
+		if (m_nSelected < 0 || m_nSelected >= (int)m_entries.size())   // (fix: an empty archive)
+			break;
 		SZipEntry &entry = m_entries[m_nSelected];
 		entry.marked = !entry.marked;
 		if ((unsigned)m_nSelected >= m_entries.size() - 1)

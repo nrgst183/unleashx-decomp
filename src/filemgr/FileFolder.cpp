@@ -1151,7 +1151,9 @@ unsigned __stdcall CFileFolder::WatchThread(void *param)
 		{
 			signature += FolderEntrySignature(&data);
 		} while (FindNextFileA(find, &data));
-		XFindClose(find);
+		// (FindClose, not XFindClose: that is for save game and soundtrack
+		// searches, and on a file search it crashes the Xbox.)
+		FindClose(find);
 	}
 	pane->m_dwWatchSignature = signature;
 	pane->m_bWatchRead = read;
@@ -1281,8 +1283,9 @@ void CFileFolder::ListEntries()
 			{
 				memset(&data, 0, sizeof(data));
 				data.dwFileAttributes = FILE_ATTRIBUTE_DIRECTORY;
-				strcpy(data.cFileName, &drive.letter);
-				strcat(data.cFileName, " [Not formatted]");
+				// (Fix: the letter alone. The original copied from the
+				// letter as a string, running on into what follows it.)
+				sprintf(data.cFileName, "%c [Not formatted]", drive.letter);
 				AddEntry(&data, 0, 0, TRUE);
 			}
 			data.cFileName[0] = 0;

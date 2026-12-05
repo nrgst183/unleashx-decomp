@@ -349,7 +349,23 @@ struct SPatchCommand
 {
 	std::string type;   // "cp", "hr", ...
 	std::vector<std::string> fields;
+	BOOL inFolder;      // its files are all in the game's folder
 };
+
+// The names a command's files are given by: none of them may leave the
+// folder ("..", a drive). (Leading slashes are dropped, by InFolder.)
+static BOOL FilesInFolder(const SPatchCommand &command)
+{
+	size_t files = command.type == "rm" ? command.fields.size()
+	             : command.type == "cp" || command.type == "mv" || command.type == "rn" ? 2 : 1;
+	for (size_t i = 0; i < files && i < command.fields.size(); i++)
+	{
+		size_t start = command.fields[i].find_first_not_of("\\/");
+		if (start == std::string::npos || !IsSafeArchiveName(command.fields[i].c_str() + start))
+			return FALSE;
+	}
+	return TRUE;
+}
 
 static BOOL ReadPatchFile(const char *patchPath, SPatchFileInfo *info, std::vector<SPatchCommand> *commands)
 {
@@ -395,6 +411,7 @@ static BOOL ReadPatchFile(const char *patchPath, SPatchFileInfo *info, std::vect
 		SPatchCommand command;
 		command.type = type;
 		command.fields = SplitFields(line.substr(3));
+		command.inFolder = FilesInFolder(command);
 		commands->push_back(command);
 	}
 	StrTrim(info->title);
@@ -531,37 +548,19 @@ static int WrongGame(std::string *detail, const SPatchFileInfo *info)
 	            PATCHFILE_WRONG_GAME);
 }
 
-int ApplyPatchFile(const char *patchPath, const char *folder, SPatchFileInfo *info, std::string *detail)
+static void RemoveFiles(const std::vector<std::string> &paths)
 {
-	SPatchFileInfo local;
-	if (info == NULL)
-		info = &local;
-	std::vector<SPatchCommand> commands;
-	if (!ReadPatchFile(patchPath, info, &commands))
-		return Fail(detail, "The patch file can't be read or holds no changes.");
-	BOOL anyGame = info->titleId == "MULTI";
-
-	// Copies first; an XBE copied must be the patch's game.
-	BOOL hasCopies = FALSE, copied = FALSE;
-	for (size_t i = 0; i < commands.size(); i++)
+	for (size_t i = 0; i < paths.size(); i++)
 	{
-		const SPatchCommand &c = commands[i];
-		if (c.type != "cp" || c.fields.size() < 2)
-			continue;
-		hasCopies = TRUE;
-		std::string from = InFolder(folder, c.fields[0]), to = InFolder(folder, c.fields[1]);
-		if (EndsWithXbe(c.fields[0]) && FileExists(from.c_str()) && !IsPatchGame(info, from, anyGame, FALSE))
-			return WrongGame(detail, info);
-		if (FileExists(from.c_str()) && !FileExists(to.c_str()))
-		{
-			if (!CopyFileBytes(from.c_str(), to.c_str()))
-				return Fail(detail, "Couldn't copy " + c.fields[0] + ".");
-			copied = TRUE;
-		}
+		SetFileAttributesA(paths[i].c_str(), FILE_ATTRIBUTE_NORMAL);
+		DeleteFileA(paths[i].c_str());
 	}
-	if (hasCopies && !copied)
-		return Fail(detail, "The patch has been applied already.", PATCHFILE_ALREADY);
+}
 
+// The rest of a patch file, after its copies.
+static int ApplyChanges(const std::vector<SPatchCommand> &commands, const char *folder, SPatchFileInfo *info,
+                        BOOL anyGame, std::string *detail)
+{
 	// The XBE the changes are made to: the patch's game (each looked at once).
 	std::string checked;
 	for (size_t i = 0; i < commands.size(); i++)
@@ -670,4 +669,51 @@ int ApplyPatchFile(const char *patchPath, const char *folder, SPatchFileInfo *in
 		*detail = text;
 	}
 	return PATCHFILE_APPLIED;
+}
+
+int ApplyPatchFile(const char *patchPath, const char *folder, SPatchFileInfo *info, std::string *detail)
+{
+	SPatchFileInfo local;
+	if (info == NULL)
+		info = &local;
+	std::vector<SPatchCommand> commands;
+	if (!ReadPatchFile(patchPath, info, &commands))
+		return Fail(detail, "The patch file can't be read or holds no changes.");
+	BOOL anyGame = info->titleId == "MULTI";
+	// (Every file the patch names stays in the game's folder.)
+	for (size_t i = 0; i < commands.size(); i++)
+		if (!commands[i].inFolder)
+			return Fail(detail, "The patch names a file outside the game's folder.");
+
+	// Copies first; an XBE copied must be the patch's game.
+	BOOL hasCopies = FALSE;
+	std::vector<std::string> copies;
+	for (size_t i = 0; i < commands.size(); i++)
+	{
+		const SPatchCommand &c = commands[i];
+		if (c.type != "cp" || c.fields.size() < 2)
+			continue;
+		hasCopies = TRUE;
+		std::string from = InFolder(folder, c.fields[0]), to = InFolder(folder, c.fields[1]);
+		if (EndsWithXbe(c.fields[0]) && FileExists(from.c_str()) && !IsPatchGame(info, from, anyGame, FALSE))
+			return WrongGame(detail, info);
+		if (FileExists(from.c_str()) && !FileExists(to.c_str()))
+		{
+			if (!CopyFileBytes(from.c_str(), to.c_str()))
+			{
+				RemoveFiles(copies);
+				return Fail(detail, "Couldn't copy " + c.fields[0] + ".");
+			}
+			copies.push_back(to);
+		}
+	}
+	if (hasCopies && copies.size() == 0)
+		return Fail(detail, "The patch has been applied already.", PATCHFILE_ALREADY);
+
+	// (If the rest fails, the copies go: the patch isn't half there, to be
+	// taken as applied next time.)
+	int result = ApplyChanges(commands, folder, info, anyGame, detail);
+	if (result != PATCHFILE_APPLIED)
+		RemoveFiles(copies);
+	return result;
 }

@@ -76,6 +76,9 @@ BOOL IsFatxName(const char *name);                                    // 0x0009F
 // each part made legal (MakeFatxName, folders as files), and TRUE.
 // Otherwise FALSE and out is left alone. (Rewritten: see FileUtil.cpp.)
 BOOL MakeFatxPath(const char *path, std::string &out);                // 0x000A4630
+// (Not in the original.) An archive entry's name that stays inside the
+// folder it's extracted to: no ".." part, drive or leading slash.
+BOOL IsSafeArchiveName(const char *name);
 // One name made FATX-legal: characters FATX can't hold replaced (accents
 // dropped), and cut to 42, a file keeping its extension and cd/part tag.
 std::string MakeFatxName(const std::string &name, BOOL isFile);

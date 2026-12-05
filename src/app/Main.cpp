@@ -28,6 +28,7 @@ static LONG __stdcall CrashHandler(EXCEPTION_POINTERS *exception)
 // 0x000E24D4
 int main()
 {
+	g_dwBootTicks[BOOT_MAIN] = GetTickCount();
 	SetUnhandledExceptionFilter(CrashHandler);
 
 	// A clock outside 2007-2099 means it was lost (cold boot without the

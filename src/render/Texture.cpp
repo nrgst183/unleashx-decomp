@@ -230,6 +230,8 @@ HRESULT CaptureBackBuffer(IDirect3DTexture8 **texture, BOOL backBuffer)
 	ReleaseTexture(*texture);
 	IDirect3DSurface8 *surface = NULL;
 	g_pd3dDevice->GetBackBuffer(backBuffer ? 0 : -1, 0, &surface);
+	if (surface == NULL)
+		return E_FAIL;   // (fix: no buffer, as during a mode change)
 	D3DSURFACE_DESC desc;
 	surface->GetDesc(&desc);
 	if (desc.Width != 0 && desc.Height != 0)

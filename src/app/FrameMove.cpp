@@ -199,6 +199,8 @@ HRESULT CUnleashX::FrameMove()
 			action = INPUT_NONE;
 			InitOrb();
 			SetMode(MODE_MENU);
+			if (g_dwBootTicks[BOOT_MENU_SHOWN] == 0)
+				g_dwBootTicks[BOOT_MENU_SHOWN] = GetTickCount();
 		}
 	}
 	else
@@ -308,20 +310,30 @@ HRESULT CUnleashX::FrameMove()
 	// with sound.
 	if (g_bFrameDrawn && m_bStartMusic)
 	{
+		// (Fix: not while the last one is still starting. The original
+		// started another every frame until the first got going, leaking
+		// the handle and racing on the player.)
+		if (g_pMusicManager == NULL && m_hThread2248 != NULL && WaitForSingleObject(m_hThread2248, 0) == 0)
+		{
+			CloseHandle(m_hThread2248);
+			m_hThread2248 = NULL;
+		}
 		if (g_pMusicManager == NULL)
 		{
-			m_hThread2248 = (HANDLE)_beginthreadex(NULL, 0, MusicManagerThread, this, 0, NULL);
-			if (m_hThread2248 == NULL || m_hThread2248 == INVALID_HANDLE_VALUE)
+			if (m_hThread2248 == NULL)
 			{
-				CloseHandle(m_hThread2248);
-				m_hThread2248 = NULL;
-				MusicManagerThread(this);
+				m_hThread2248 = (HANDLE)_beginthreadex(NULL, 0, MusicManagerThread, this, 0, NULL);
+				if (m_hThread2248 == NULL || m_hThread2248 == INVALID_HANDLE_VALUE)
+				{
+					m_hThread2248 = NULL;
+					MusicManagerThread(this);
+				}
+				else
+				{
+					Sleep(40);
+				}
+				s_dwNextMusicCheck = now + 5000;
 			}
-			else
-			{
-				Sleep(40);
-			}
-			s_dwNextMusicCheck = now + 5000;
 		}
 		else if (g_pMusicManager->IsPlaying() && s_dwNextMusicCheck < now)
 		{
@@ -708,7 +720,9 @@ done:
 		angle = s_fGlobeAngle;
 	}
 	int next = m_nGlobeStep + m_nGlobePos;
-	float target = m_globePath[next];
+	// (Fix: the end's own point past either end. The original read one
+	// past the path, then turned around.)
+	float target = m_globePath[next < 0 ? 0 : next > 0x1FF ? 0x1FF : next];
 	// (Fix: by the frame's time. The original divided by the frame rate,
 	// a one-second average that lags behind and starts at 0; each step of
 	// the path takes 0.15 * (60 + 1) frames at 60 fps.)

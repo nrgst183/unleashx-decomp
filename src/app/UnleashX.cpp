@@ -1,6 +1,6 @@
 // CUnleashX: construction, screen switching, teardown and the skin/menu
-// callbacks. FrameMove is in FrameMove.cpp, Render in AppRender.cpp;
-// Initialize is TODO.
+// callbacks. FrameMove is in FrameMove.cpp, Render in AppRender.cpp,
+// Initialize in Initialize.cpp.
 #include "UnleashX.h"
 
 #include <cstring>

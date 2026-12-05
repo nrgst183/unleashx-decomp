@@ -233,6 +233,20 @@ BOOL LaunchXbe(const char *path, const char *name, int region, const char *args)
 // (Not in the original.) The test script's input action for this frame, or
 // 0; it runs only from a disc with D:\uxtest\script.txt. (TestScript.cpp)
 int TestScriptFrame();
+// (Not in the original.) When startup reached each step (GetTickCount), for
+// the test script's log. (TestScript.cpp)
+enum
+{
+	BOOT_MAIN,           // main()
+	BOOT_INITIALIZE,     // CUnleashX::Initialize, the device made
+	BOOT_CONFIG,         // Config.xml loaded
+	BOOT_MENU_BUILT,     // MenuLoaderThread done
+	BOOT_SPLASH_DONE,    // the splash loop left
+	BOOT_RESOURCES,      // the resources loaded
+	BOOT_MENU_SHOWN,     // the menu's first frame
+	BOOT_STEPS
+};
+extern DWORD g_dwBootTicks[BOOT_STEPS];
 // Opens the file manager (at path, an Xbox folder, unless empty), as the
 // FileManager menu action does. (MenuActions.cpp)
 void OpenFileManagerAt(CUnleashX *app, const char *path);

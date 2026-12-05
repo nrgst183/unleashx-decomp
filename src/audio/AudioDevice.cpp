@@ -59,6 +59,9 @@ HRESULT CAudioDevice::Create(BOOL workThread)
 	hr = IDirectSound_SetMixBinHeadroom(m_pDirectSound, 0, 0);
 	if ((BYTE)workThread)
 	{
+		// (Fix: Shutdown leaves this set, so a thread started by a later Create
+		// exited at once.)
+		m_bStopping = FALSE;
 		DWORD threadId;
 		m_hWorkThread = CreateThread(NULL, 0, WorkThread, this, 0, &threadId);
 		if (m_hWorkThread == NULL)

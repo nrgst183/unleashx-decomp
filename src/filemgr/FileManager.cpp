@@ -516,7 +516,10 @@ HRESULT CFileManager::Render()
 	y = ((m_fHeight + m_fY) - s_fMarginY) - footerHeight;
 	if (frames)
 		DrawFrameBox(innerX, y, innerWidth, footerHeight, 1);
-	SFolderItem *current = pane->m_pCurrent;
+	// (Fix: the item is held as the pane's own drawing holds it, so a listing
+	// started meanwhile (a refresh for a change) waits to free it.)
+	pane->m_bNotDrawing = FALSE;
+	SFolderItem *current = pane->m_bListed ? pane->m_pCurrent : NULL;
 	if (current != NULL)
 	{
 		wchar_t details[60];
@@ -531,6 +534,7 @@ HRESULT CFileManager::Render()
 		m_pFont->DrawText((m_fX + m_fWidth) - (s_fMarginX + 2.0f), textY, g_colorScheme.OPTION_ACTIVETEXTCOLOR, details,
 		                  XBFONT_RIGHT | XBFONT_CENTER_Y | XBFONT_TRUNCATED, detailsWidth);
 	}
+	pane->m_bNotDrawing = TRUE;
 
 	// The panes (frame style 2 marks the active one), or the viewer.
 	if (!g_bFileViewerOpen)

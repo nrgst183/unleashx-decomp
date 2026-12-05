@@ -176,7 +176,7 @@ BOOL CAutoLaunch::Save()
 {
 	BOOL ok = TRUE;
 	BOOL changed = FALSE;
-	char message[100];
+	char message[512];   // (fix: 100, overrun by a long path)
 	if (!m_bModified)
 		return TRUE;
 

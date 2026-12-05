@@ -228,7 +228,7 @@ void CAppSettings::SetDefaults()
 	m_bNewsfeedEnable = FALSE;
 	m_nNewsfeedInterval = 30;
 	m_bNewsfeedContinuous = TRUE;
-	wcsncpy(m_szNewsfeedSeparator, L" | ", 3);
+	wcscpy(m_szNewsfeedSeparator, L" | ");   // (fix: terminated)
 
 	m_fFontScale = 1.0f;
 	m_nScrollSpeed = 20;

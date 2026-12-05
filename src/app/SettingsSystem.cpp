@@ -995,6 +995,8 @@ BOOL CSystemSetting::Save()
 				element->SetAttribute("Separator", text.c_str());
 				changed = TRUE;
 				size_t count = it->m_strValue.size() > 4 ? 4 : it->m_strValue.size();
+				// (Fix: terminated, with nothing left of a longer one.)
+				memset(appSettings->m_szNewsfeedSeparator, 0, sizeof(appSettings->m_szNewsfeedSeparator));
 				wcsncpy(appSettings->m_szNewsfeedSeparator, value, count);
 				break;
 			}

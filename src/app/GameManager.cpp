@@ -27,15 +27,6 @@
 #include "../ui/StringIds.h"
 #include "Screens.h"
 
-// The rows of a game's save grid: four saves a row, one to three rows.
-static int SaveRows(const SGameEntry *game)
-{
-	int rows = (int)ceil((float)(UINT)game->saves.size() * 0.25f);
-	if (rows > 3)
-		return 3;
-	return rows < 1 ? 1 : rows;
-}
-
 // The text after the '=' of a "Key=Value" line, up to the line's end.
 static std::string MetaValue(std::string text)
 {

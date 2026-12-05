@@ -289,10 +289,16 @@ std::string CFTPConnection::ListDirectory(BOOL namesOnly, const char *arg)
 		WIN32_FILE_ATTRIBUTE_DATA data;
 		FILETIME local;
 		SYSTEMTIME time;
-		GetFileAttributesExA("C:\\xboxdash.xbe", GetFileExInfoStandard, &data);
-		FileTimeToLocalFileTime(&data.ftLastWriteTime, &local);
-		FileTimeToSystemTime(&local, &time);
-		if (time.wYear < 2001)
+		// (Fix: the result wasn't checked, so a failure used an uninitialized
+		// time, and could index s_months out of range.)
+		memset(&time, 0, sizeof(time));
+		if (GetFileAttributesExA("C:\\xboxdash.xbe", GetFileExInfoStandard, &data))
+		{
+			FileTimeToLocalFileTime(&data.ftLastWriteTime, &local);
+			if (!FileTimeToSystemTime(&local, &time))
+				memset(&time, 0, sizeof(time));
+		}
+		if (time.wYear < 2001 || time.wMonth < 1 || time.wMonth > 12)
 		{
 			time.wMonth = 10;
 			time.wDay = 15;
@@ -933,21 +939,48 @@ void CFTPConnection::SiteBoost(std::string arg)
 	std::string list;
 	DWORD lines = 0;
 	m_dwBoostTotalBytes = 0;
-	for (;;)
+	// (Fix: the original normalized and counted line ends per received chunk,
+	// so a CRLF split across two recvs was counted twice, and its "\r\r" test
+	// for the empty line that ends the list could never match after the
+	// collapse. This walks the characters, carrying the state across chunks.)
+	BOOL previousCr = FALSE;
+	BOOL atLineStart = TRUE;
+	BOOL listDone = FALSE;
+	while (!listDone)
 	{
 		memset(m_recvBuffer, 0, sizeof(m_recvBuffer));
 		if (FtpRecvSome(this, m_ctrlSocket) != S_OK)
 			break;
-		line = m_recvBuffer;
-		StrReplaceAll(line, "\n", "\r");
-		StrReplaceAll(line, "\r\r", "\r");
-		list.append(line);
-		for (pos = StrFind(line, "\r", 0); pos != -1; pos = StrFind(line, "\r", pos + 1))
-			lines++;
-		if (lines >= count)
-			break;
-		if (StrFind(line, "\r\r", 0) != -1)
-			break;
+		for (const char *p = m_recvBuffer; *p != '\0' && !listDone; p++)
+		{
+			if (*p == '\n' && previousCr)
+			{
+				// the LF of a CRLF whose CR was already handled
+				previousCr = FALSE;
+				continue;
+			}
+			previousCr = (*p == '\r');
+			if (*p == '\r' || *p == '\n')
+			{
+				if (atLineStart)
+				{
+					// an empty line ends the list (but not before the first entry)
+					if (lines > 0)
+						listDone = TRUE;
+					continue;
+				}
+				list.append(1, '\r');
+				lines++;
+				atLineStart = TRUE;
+				if (lines >= count)
+					listDone = TRUE;
+			}
+			else
+			{
+				list.append(1, *p);
+				atLineStart = FALSE;
+			}
+		}
 	}
 
 	while ((pos = StrFind(list, "\r", 0)) != -1)
@@ -1146,8 +1179,27 @@ HRESULT CFTPConnection::BoostReceive()
 	m_hBoostEvent = CreateEventA(NULL, TRUE, FALSE, NULL);
 	ResetEvent(m_hBoostEvent);
 	HANDLE writer = (HANDLE)_beginthreadex(NULL, 0, BoostWriterThread, this, 0, NULL);
-	if (writer != INVALID_HANDLE_VALUE)
-		SetThreadPriority(writer, GetThreadPriority(GetCurrentThread()));
+	// (Fix: _beginthreadex returns 0 on failure, not INVALID_HANDLE_VALUE, so
+	// the failure went unnoticed and the GetExitCodeThread loop below spun
+	// forever on a NULL handle. Abort the boost instead; the caller unpauses
+	// the server.)
+	if (writer == NULL || writer == INVALID_HANDLE_VALUE)
+	{
+		CloseDataConnection();
+		CloseHandle(m_hBoostEvent);
+		m_hBoostEvent = NULL;
+		for (int i = 0; i < 2; i++)
+		{
+			if (m_pBoostBuffer[i] != NULL)
+			{
+				XPhysicalFree(m_pBoostBuffer[i]);
+				m_pBoostBuffer[i] = NULL;
+			}
+		}
+		Reply(425, "Can't open data connection. Boost Mode terminated.");
+		return hr;
+	}
+	SetThreadPriority(writer, GetThreadPriority(GetCurrentThread()));
 
 	BYTE *buffer = m_pBoostBuffer[0];
 	DWORD exitCode = 0;

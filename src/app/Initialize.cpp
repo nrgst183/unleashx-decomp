@@ -89,6 +89,7 @@ void CUnleashX::DrawSplash(float alpha, const D3DDISPLAYMODE &mode)
 // 0x000EC94A
 HRESULT CUnleashX::Initialize()
 {
+	g_dwBootTicks[BOOT_INITIALIZE] = GetTickCount();
 	g_hExitEvent = CreateEventA(NULL, FALSE, FALSE, NULL);
 	g_pSettings->SetDefaults();
 	g_bFrameDrawn = FALSE;
@@ -208,8 +209,10 @@ HRESULT CUnleashX::Initialize()
 		catch (...)
 		{
 		}
-		if (fade != 0)
-			fade--;
+		// (Fix: the splash stays up while the dash loads, and fades once
+		// it's ready (below). It faded a step each pass of this loop, so
+		// when passes went quickly it was gone before the menu, leaving
+		// the screen black.)
 
 		if (waitResources)
 		{
@@ -237,6 +240,7 @@ HRESULT CUnleashX::Initialize()
 			}
 			waitConfig = FALSE;
 			waitStartup = TRUE;
+			g_dwBootTicks[BOOT_CONFIG] = GetTickCount();
 			CloseHandle(thread);
 			// From DVD: a Z: cache with under 5MB free is formatted.
 			if (g_pSettings->m_bRunFromDVD)
@@ -267,6 +271,7 @@ HRESULT CUnleashX::Initialize()
 				}
 				CloseHandle(thread);
 			}
+			g_dwBootTicks[BOOT_SPLASH_DONE] = GetTickCount();
 			break;
 		}
 		else
@@ -281,6 +286,7 @@ HRESULT CUnleashX::Initialize()
 		action = g_gamepadInput.GetAction();
 	}
 	WaitForSingleObject(resourceThread, 60000);
+	g_dwBootTicks[BOOT_RESOURCES] = GetTickCount();
 	DWORD missing = 0;
 	GetExitCodeThread(resourceThread, &missing);
 	CloseHandle(resourceThread);
@@ -739,20 +745,23 @@ HRESULT CUnleashX::Initialize()
 		}
 	}
 
-	// The rest of the splash fade.
+	// The rest of the splash fade. (Fix: over at most 8 frames, each one
+	// vertical blank. The original went a step a frame, waiting for two
+	// blanks and 3 ms more each, so a dash that was ready held the splash
+	// for up to 2.6 seconds.)
 	if (m_pSplash != NULL)
 	{
-		while (fade != 0)
+		int step = (fade + 7) / 8;
+		while (fade > 0)
 		{
 			CD3DLock d3dLock;
 			g_pd3dDevice->Clear(0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL, 0xFF000000, 1.0f, 0);
 			m_fSplashAlpha = (float)fade * 0.0125f;
 			DrawSplash(m_fSplashAlpha, mode);
-			fade--;
+			fade -= step;
 			g_pd3dDevice->Swap(0);
-			g_pd3dDevice->BlockUntilVerticalBlank();
-			Sleep(3);
 		}
+		fade = 0;
 		if (m_pSplash != NULL)
 		{
 			m_pSplash->Release();

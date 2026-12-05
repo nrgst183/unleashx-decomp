@@ -32,6 +32,9 @@ public:
 	HRESULT Open()
 	{
 		LONG offset = 0;
+		DWORD fileSize = GetFileSize(m_hFile, NULL);
+		if (fileSize == INVALID_FILE_SIZE)
+			return LastErrorResult();
 		if (m_pParentChunk != NULL)
 		{
 			offset = m_pParentChunk->m_dwDataOffset;
@@ -54,7 +57,12 @@ public:
 				m_dwDataOffset = offset + 8;
 				return S_OK;
 			}
-			offset += 8 + header[1];
+			// (Fix: chunks are padded to even sizes, and a size that wrapped the
+			// offset or ran past the file looped forever.)
+			DWORD next = (DWORD)offset + 8 + header[1] + (header[1] & 1);
+			if (header[1] > 0xFFFFFFF0u || next <= (DWORD)offset || next > fileSize)
+				return E_FAIL;
+			offset = (LONG)next;
 		}
 	}
 

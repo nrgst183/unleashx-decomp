@@ -409,10 +409,12 @@ BOOL CTrackCopy::CopySong(UINT index, const wchar_t *name, DWORD length)
 	DWORD songId = 0;
 	if (m_dwSoundtrack != 0)
 	{
-		DWORD songLength;
+		DWORD songLength = 0;
 		wchar_t songName[32];
-		XGetSoundtrackSongInfo(m_dwSoundtrack, index, &songId, &songLength, songName, 32);
-		length = songLength;
+		// (Fix: the original used songLength even when the call failed; the
+		// caller's length stands then.)
+		if (XGetSoundtrackSongInfo(m_dwSoundtrack, index, &songId, &songLength, songName, 32))
+			length = songLength;
 	}
 	if (!OpenSoundtrackDB())
 		return FALSE;

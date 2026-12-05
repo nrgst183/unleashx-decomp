@@ -406,6 +406,11 @@ BOOL FindNextFileA(HANDLE find, WIN32_FIND_DATAA *data)
 	return HostFindNext((HostFind *)find, data);
 }
 
+BOOL FindClose(HANDLE find)
+{
+	return CloseHandle(find);
+}
+
 BOOL RemoveDirectoryA(LPCSTR path)
 {
 	return rmdir(HostPath(path).c_str()) == 0;

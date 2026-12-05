@@ -241,9 +241,12 @@ HRESULT CWmvSamplePlayer::CopyFrame(IDirect3DTexture8 *texture)
 // 0x0009BAEC
 IDirect3DTexture8 *CWmvSamplePlayer::GetTexture()
 {
-	if (m_pTexture == NULL)
-		g_pd3dDevice->CreateTexture(m_videoInfo.width, m_videoInfo.height, 1, 0, D3DFMT_YUY2, 0, &m_pTexture);
-	if (m_bFrameReady)
+	// (Fix: the original didn't check the creation, and went on to copy into
+	// a texture that wasn't there.)
+	if (m_pTexture == NULL &&
+	    FAILED(g_pd3dDevice->CreateTexture(m_videoInfo.width, m_videoInfo.height, 1, 0, D3DFMT_YUY2, 0, &m_pTexture)))
+		m_pTexture = NULL;
+	if (m_pTexture != NULL && m_bFrameReady)
 		CopyFrame(m_pTexture);
 	return m_pTexture;
 }
@@ -272,9 +275,24 @@ HRESULT CWmvSamplePlayer::OpenFile(const char *path, DWORD format)
 	m_llDuration -= preroll;
 
 	m_pDecodeTexture = NULL;
-	g_pd3dDevice->CreateTexture(m_videoInfo.width, m_videoInfo.height, 1, 0, (D3DFORMAT)format, 0, &m_pDecodeTexture);
+	// (Fix: the original didn't check the creation or the lock, so a failure
+	// crashed on the NULL texture; now the file is closed and the failure
+	// returned.)
+	hr = g_pd3dDevice->CreateTexture(m_videoInfo.width, m_videoInfo.height, 1, 0, (D3DFORMAT)format, 0,
+	                                 &m_pDecodeTexture);
+	if (FAILED(hr) || m_pDecodeTexture == NULL)
+	{
+		m_pDecodeTexture = NULL;
+		CloseFile();
+		return FAILED(hr) ? hr : E_FAIL;
+	}
 	D3DLOCKED_RECT locked;
-	m_pDecodeTexture->LockRect(0, &locked, NULL, D3DLOCK_READONLY);
+	hr = m_pDecodeTexture->LockRect(0, &locked, NULL, D3DLOCK_READONLY);
+	if (FAILED(hr))
+	{
+		CloseFile();
+		return hr;
+	}
 	m_pFrameBits = (BYTE *)locked.pBits;
 	m_llFrameTime = 0;
 

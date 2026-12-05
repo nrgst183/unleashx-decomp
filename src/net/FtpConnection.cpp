@@ -1205,7 +1205,12 @@ void CFTPConnection::CmdSize(std::string arg)
 		return;
 	}
 	WIN32_FILE_ATTRIBUTE_DATA data;
-	GetFileAttributesExA(xboxPath.c_str(), GetFileExInfoStandard, &data);
+	// (Fix: the result wasn't checked, so a failure sent an uninitialized size.)
+	if (!GetFileAttributesExA(xboxPath.c_str(), GetFileExInfoStandard, &data))
+	{
+		Reply(550, "File not found.");
+		return;
+	}
 	std::string text;
 	StrFormat(text, "%u", data.nFileSizeLow);
 	ReplyText(213, text.c_str());

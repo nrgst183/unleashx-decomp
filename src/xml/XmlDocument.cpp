@@ -16,9 +16,12 @@ static int FindChar(const std::string &s, char ch, std::string::size_type start 
 
 static void Unescape(std::string &s)
 {
-	StrReplaceAll(s, "&amp;", "&");
+	// (Fix: &amp; was undone first, so "&amp;lt;" came back as "<" instead of
+	// "&lt;"; it goes last now. &quot; is new, for attribute values.)
 	StrReplaceAll(s, "&lt;", "<");
 	StrReplaceAll(s, "&gt;", ">");
+	StrReplaceAll(s, "&quot;", "\"");
+	StrReplaceAll(s, "&amp;", "&");
 }
 
 static void Escape(std::string &s)
@@ -77,7 +80,11 @@ std::string CXmlAttribute::GetEscapedValue() const
 {
 	std::string value(m_strValue);
 	if (value.size() > 0)
+	{
 		Escape(value);
+		// (Fix: a '"' in the value ended the attribute early when written out.)
+		StrReplaceAll(value, "\"", "&quot;");
+	}
 	return value;
 }
 

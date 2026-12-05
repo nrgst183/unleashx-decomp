@@ -252,6 +252,8 @@ HRESULT CDropDown::ProcessInput(int *action, SGamepadState **pad)
 	}
 
 	// Scroll the selection into the page.
+	if (m_items.size() == 0)
+		return S_OK;   // (fix: "size - 1" below wrapped for an empty list)
 	UINT selection = (UINT)m_nSelection;
 	if (selection < m_nFirst)
 	{

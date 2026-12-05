@@ -282,7 +282,7 @@ unsigned __stdcall CZipManager::ExtractThread(void *param)
 	else
 	{
 		handle = OpenZip((void *)zip->m_strZipFile.c_str(), 0, ZIP_FILENAME);
-		if (GetZipItem(handle, -1, &entry) != ZR_OK)
+		if (handle != NULL && GetZipItem(handle, -1, &entry) != ZR_OK)   // (fix: a NULL handle gets the message below)
 		{
 			zip->m_bDone = TRUE;
 			zip->m_bFailed = TRUE;
@@ -323,6 +323,8 @@ unsigned __stdcall CZipManager::ExtractThread(void *param)
 				// The entry's path under dir (':' made '_').
 				path = entry.name;
 				StrReplaceAll(path, ":", "_");
+				if (!IsSafeArchiveName(path.c_str()))
+					continue;   // (fix: nothing written outside dir)
 				std::string name = path;
 				StrFormat(path, "%s%s", dir.c_str(), name.c_str());
 				StrReplaceAll(path, "\\\\", "\\");
@@ -349,13 +351,14 @@ unsigned __stdcall CZipManager::ExtractThread(void *param)
 				SetFileAttributesA(path.c_str(), FILE_ATTRIBUTE_NORMAL);
 				zip->m_nExtracted++;
 			}
-			if (zip->m_nExtracted == 0 && !zip->m_bFailed)
+			if (zip->m_nExtracted == 0 && !zip->m_bFailed && zip->m_nSelected >= 0 &&
+			    zip->m_nSelected < (int)zip->m_entries.size())   // (fix: an empty archive)
 			{
 				// Nothing marked: the highlighted entry. (Its name is used
 				// as it is: no ':' or folder handling.)
 				SZipEntry current = zip->m_entries[zip->m_nSelected];
 				memset(&entry, 0, sizeof(entry));
-				if (GetZipItem(handle, current.index, &entry) == ZR_OK)
+				if (GetZipItem(handle, current.index, &entry) == ZR_OK && IsSafeArchiveName(entry.name))
 				{
 					path = dir;
 					path.append(entry.name);
@@ -607,6 +610,8 @@ HRESULT CZipManager::ProcessInput(int *action, SGamepadState **pad)
 
 	case INPUT_X:
 	{
+		if (m_nSelected < 0 || m_nSelected >= (int)m_entries.size())   // (fix: an empty archive)
+			break;
 		SZipEntry &entry = m_entries[m_nSelected];
 		entry.marked = !entry.marked;
 		if ((unsigned)m_nSelected >= m_entries.size() - 1)

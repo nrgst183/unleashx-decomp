@@ -78,17 +78,15 @@ unsigned __stdcall CFileManager::OperationThread(void *param)
 	BOOL otherDrive = StrCmpNoCase(sourceDir.c_str(), destDir.c_str()) != 0;   // (it compares the whole folders)
 	CDirectory *sourceFs = CreateDirObject(sourceDir.c_str());
 	CDirectory *destFs = CreateDirObject(destDir.c_str());
-	if (sourceFs == NULL)
-	{
-		SetLastError(8);
-		g_bOperationFailed = TRUE;
-		return 8;
-	}
-	if (destFs == NULL && StrCmpNoCase(destDir.c_str(), "Root") != 0)
+	// (Fix: on failure here, the other object is freed and the operation
+	// ends, so the error shows rather than "Copying..." until cancelled.)
+	if (sourceFs == NULL || (destFs == NULL && StrCmpNoCase(destDir.c_str(), "Root") != 0))
 	{
 		delete sourceFs;
+		delete destFs;
 		SetLastError(8);
 		g_bOperationFailed = TRUE;
+		g_bFileOperationPaused = TRUE;
 		return 8;
 	}
 	g_pFileSettings = CAppSettings::GetInstance();

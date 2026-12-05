@@ -1,0 +1,4 @@
+# How long startup takes, step by step (tools/xemu_test.py tests/xemu/boot.txt).
+wait 3000
+log the menu is up
+end
