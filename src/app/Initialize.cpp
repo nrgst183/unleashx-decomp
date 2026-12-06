@@ -5,6 +5,7 @@
 // plays the skin's intro movie, then fades the splash out and applies the
 // screen calibration.
 #include <cstdio>
+#include <cstring>
 #include <cwchar>
 
 #include "../audio/AudioDevice.h"
