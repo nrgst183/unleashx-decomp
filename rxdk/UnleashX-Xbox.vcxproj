@@ -52,7 +52,7 @@
       <CLanguageStandard>gnu17</CLanguageStandard>
       <RuntimeTypeInfo>true</RuntimeTypeInfo>
       <WarningLevel>Level3</WarningLevel>
-      <PreprocessorDefinitions>_XBOX;XBOX;DEBUG_MOUSE;UX_RXDK;MEDIA_FILE_SIZE=627556;INT_SKINS_SIZE=11461;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>_XBOX;XBOX;DEBUG_MOUSE;UX_RXDK;MEDIA_FILE_SIZE=702127;INT_SKINS_SIZE=11461;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <RxdkAdditionalIncludeDirectories>$(ProjectDir)..\xbox\rxdk</RxdkAdditionalIncludeDirectories>
       <AdditionalOptions>-fcheck-new -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -Wno-unknown-pragmas -Wno-delete-non-virtual-dtor -Wno-microsoft-goto -Wno-microsoft-cast -Wno-missing-braces -Wno-unused-private-field -Wno-writable-strings -Wno-pragma-pack %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>

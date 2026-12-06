@@ -78,12 +78,78 @@ static void SetIdentity(float *m)
 		m[i] = (i % 5 == 0) ? 1.0f : 0.0f;
 }
 
+// The splash image's shape (width / height), 0 if unknown.
+static float s_fSplashAspect = 0.0f;
+// The picture's shape while the splash shows: the mode the dash started
+// in. (Taken once: m_d3dpp's flags change to the new mode's before the
+// device does, mid-fade, and the image jumped in size.)
+static float s_fSplashScreenAspect = 0.0f;
+
+// The splash image in UnleashX's media folder, from the first name that
+// loads: the skin's (Splash, saved there with the skin) then the dash's own
+// (UXSplash), each a .jpg or a .png. (Not in the original, which read
+// Splash.jpg else UXSplash.jpg.) The 0.39 release's own UXSplash.jpg is
+// passed over for UXSplash.png, the traced logo (assets/logo); a
+// UXSplash.jpg of your own still comes first.
+static IDirect3DTexture8 *LoadSplashImage(IDirect3DDevice8 *device)
+{
+	static const char *const names[] = {"Splash.jpg", "Splash.png", "UXSplash.jpg", "UXSplash.png"};
+	static const DWORD STOCK_SPLASH_SIZE = 14409;   // the 0.39 UXSplash.jpg
+	for (int i = 0; i < (int)(sizeof(names) / sizeof(names[0])); i++)
+	{
+		std::string path = "E:\\UDATA\\9e115330\\0064122817A8\\";
+		path.append(names[i]);
+		HANDLE file = CreateFileA(path.c_str(), GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
+		                          FILE_ATTRIBUTE_NORMAL, NULL);
+		if (file == INVALID_HANDLE_VALUE)
+			continue;
+		DWORD size = GetFileSize(file, NULL);
+		CloseHandle(file);
+		if (i == 2 && size == STOCK_SPLASH_SIZE)
+			continue;
+		// One level, at its own size (rounded up to a power of 2).
+		SImageInfo image;
+		memset(&image, 0, sizeof(image));
+		IDirect3DTexture8 *texture = NULL;
+		if (D3DXCreateTextureFromFileExA(device, path.c_str(), D3DX_DEFAULT, D3DX_DEFAULT, 1, 0, (D3DFORMAT)-1, 1,
+		                                 D3DX_DEFAULT, D3DX_FILTER_NONE, 0, XDK_CAST(D3DXIMAGE_INFO *, &image), NULL,
+		                                 &texture) == S_OK &&
+		    texture != NULL)
+		{
+			s_fSplashAspect = image.width > 0 && image.height > 0 ? (float)image.width / (float)image.height : 0.0f;
+			return texture;
+		}
+	}
+	return NULL;
+}
+
 void CUnleashX::DrawSplash(float alpha, const D3DDISPLAYMODE &mode)
 {
 	if (m_bSplashIsScreen)
+	{
 		DrawSavedScreen(m_pSplash, mode.Width, mode.Height, alpha);
-	else
-		DrawTexture(m_pSplash, 0.0f, 0.0f, (float)mode.Width, (float)mode.Height, alpha, NULL, 0.0f, NULL);
+		return;
+	}
+	// (Not in the original, which stretched the image over the screen.) The
+	// image keeps its shape, filling the screen: its sides (or top and
+	// bottom) are cut off rather than squeezed. A 4:3 image on a 16:9
+	// screen loses some of its top and bottom; a 16:9 one on 4:3, its sides.
+	float x = 0.0f, y = 0.0f, width = (float)mode.Width, height = (float)mode.Height;
+	float screen = s_fSplashScreenAspect > 0.0f ? s_fSplashScreenAspect : width / height;
+	if (s_fSplashAspect > 0.0f)
+	{
+		if (s_fSplashAspect > screen)
+		{
+			width *= s_fSplashAspect / screen;
+			x = ((float)mode.Width - width) * 0.5f;
+		}
+		else
+		{
+			height *= screen / s_fSplashAspect;
+			y = ((float)mode.Height - height) * 0.5f;
+		}
+	}
+	DrawTexture(m_pSplash, x, y, width, height, alpha, NULL, 0.0f, NULL);
 }
 
 // 0x000EC94A
@@ -150,8 +216,8 @@ HRESULT CUnleashX::Initialize()
 	Sleep(1);
 
 	// The splash: what the previous program left on screen, else
-	// Splash.jpg (or UXSplash.jpg) in UnleashX's E:\UDATA folder. BACK held
-	// skips it.
+	// Splash or UXSplash (.jpg or .png) in UnleashX's E:\UDATA folder
+	// (LoadSplashImage). BACK held skips it.
 	m_pSplash = NULL;
 	CaptureSavedScreen(&m_pSplash, m_pd3dDevice);
 	SetDefaultRenderStates();
@@ -167,13 +233,15 @@ HRESULT CUnleashX::Initialize()
 		MountDrive('E');
 		try
 		{
-			std::string path = "E:\\UDATA\\9e115330\\0064122817A8\\Splash.jpg";
-			if (!FileExists(path.c_str()))
-				path = StrLeft(path, (int)path.size() - 10) + "UXSplash.jpg";
-			if (D3DXCreateTextureFromFileA(m_pd3dDevice, path.c_str(), &m_pSplash) != S_OK)
-				m_pSplash = NULL;
-			else
+			m_pSplash = LoadSplashImage(m_pd3dDevice);
+			if (m_pSplash != NULL)
+			{
 				m_bSplashIsScreen = FALSE;
+				s_fSplashScreenAspect = (float)mode.Width / (float)mode.Height;
+#ifndef UX_WIN32
+				s_fSplashScreenAspect = (m_d3dpp.Flags & D3DPRESENTFLAG_WIDESCREEN) ? 16.0f / 9.0f : 4.0f / 3.0f;
+#endif
+			}
 		}
 		catch (...)
 		{

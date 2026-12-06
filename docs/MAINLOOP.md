@@ -18,9 +18,12 @@ and what `FrameMove` (`src/app/FrameMove.cpp`) and `Render`
 
    Run from DVD, a Z: cache with under 5 MB free is formatted first.
 3. **Splash.** Meanwhile, whatever the previous program left on screen is
-   shown, fading out over 80 frames. If there's nothing,
-   `E:\UDATA\9e115330\0064122817A8\Splash.jpg` (or `UXSplash.jpg` there)
-   is shown instead. Holding BACK skips the splash.
+   shown, fading out over 80 frames. If there's nothing, the first of
+   `Splash.jpg`, `Splash.png`, `UXSplash.jpg` and `UXSplash.png` in
+   `E:\UDATA\9e115330\0064122817A8\` is shown instead, keeping its shape
+   (cut off at the sides or top and bottom to fill the screen). The 0.39
+   release's own `UXSplash.jpg` is passed over for `UXSplash.png`, the
+   traced logo (`assets/logo/`). Holding BACK skips the splash.
 4. **Recovery screen.** If required resources are missing, UnleashX sets
    up the utility drive again and retries. If that fails too, it turns on
    FTP at a fixed address, 192.168.0.100 (subnet 255.255.255.0), and shows
