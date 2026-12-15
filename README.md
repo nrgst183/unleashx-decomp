@@ -5,17 +5,26 @@ Readable, buildable C++ source for **UnleashX v0.39.0528A (Build 584,
 recovered by hand from the release's `Default.xbe`, so the dashboard can be
 read, fixed, modded and used as a base for new ones.
 
+This fork builds on [desukuran/unleashx-decomp](https://github.com/desukuran/unleashx-decomp)
+with HD and widescreen support, a faster boot, crash and leak fixes, new
+file manager features and a Windows build. See
+[what's new in this fork](#whats-new).
+
 | | |
 |---|---|
 | ![The main menu](docs/images/menu_default.png) | ![The Metallic Atmosphere skin](docs/images/skin_metallic.png) |
 | The rebuilt XBE in xemu: the default skin | A zipped skin loaded from the disc |
+| ![The main menu in 720p](docs/images/menu_720p.png) | ![The file manager in 720p](docs/images/file_manager_720p.png) |
+| 720p widescreen: the layout centered at its own shape, not stretched | The file manager in 720p, with the sharper fonts |
 
 > [!IMPORTANT]
 > **This is not a 1:1 (byte-matching) decompilation.** The code is
 > rewritten to *behave* like the original, not to compile back into the same
 > bytes. A build is a new `Default.xbe` that works like UnleashX 0.39; it
-> isn't the original file. Bugs and oddities of the original are **kept on
-> purpose** and marked in the code, so it behaves as people remember it.
+> isn't the original file. Harmless oddities of the original are **kept on
+> purpose** and marked `Quirk:` in the code, so it behaves as people
+> remember it. Crashes, leaks and other real bugs are fixed and marked
+> `(Fix: ...)`, and anything new is marked `(Not in the original ...)`.
 
 ## At a glance
 
@@ -32,6 +41,58 @@ read, fixed, modded and used as a base for new ones.
   menus, skins and file manager to music, video, FTP, Live Update and USB
   sticks ([details below](#status)). Not yet tried on real hardware.
 
+<a id="whats-new"></a>
+## What's new in this fork
+
+![The new boot logo](docs/images/boot_logo_720p.png)
+
+* **HD and widescreen:**
+  * In 480p, 720p, 1080i and widescreen modes, skins are scaled evenly and
+    centered instead of stretched, and the 3D view is 16:9, so the orb stays
+    round and where the skin puts it.
+  * Sharper fonts in HD: each font has an `@2x` version with a texture twice
+    the size.
+* **Boot:**
+  * Faster: the splash fades as soon as the dash is ready. The original
+    could hold it for up to 2.6 seconds.
+  * A new HD boot logo, traced from the original splash into an SVG
+    (`assets/logo/`, made by `tools/trace_logo.py`).
+  * The splash can be a `.jpg` or a `.png`. It keeps its shape on 4:3 and
+    16:9 screens instead of being stretched.
+* **Smooth at any frame rate:** fades, scrolling text, the orb and menu
+  movement run by time, not by frames. They no longer speed up with "fast
+  refresh" or slow down at 1080i or PAL refresh rates.
+* **Input:**
+  * Fixed a scrolling glitch with the thumbsticks, and two pads pushed the
+    same way no longer add up.
+  * Lists scroll faster the longer a direction is held, and the triggers
+    scroll faster the harder they're pressed.
+* **File manager:**
+  * Folders update by themselves when files are added, removed or changed.
+  * Names that FATX can't hold are fixed automatically when copying,
+    extracting or uploading over FTP. Auto Rename is now on by default.
+* **XBE patching:**
+  * **Flicker Filter Patch** in the file manager's menu.
+  * **Apply Patch File** applies an XBMC4Gamers patch file.
+  * **Flicker Patch Games** in the settings applies the flicker filter
+    patch to a retail game when it's launched (on a writable drive, and
+    not in HD modes).
+* **Stability:** dozens of crashes, leaks and buffer overflows in the
+  original are fixed, in the games list, game saves, music, FTP, HTTP, the
+  image cache and more, each marked `(Fix: ...)` in the code. Direct3D calls
+  from the loading threads are serialized, since Direct3D isn't thread-safe
+  on the Xbox.
+* **Performance:** faster menus and file listings, and a bigger font glyph
+  cache.
+* **Development:**
+  * A [Windows build](BUILDING.md#for-windows) of the dash, in one Visual
+    Studio 2022 solution with the Xbox build.
+  * Unit tests that run with the Windows build.
+  * An [xemu test harness](BUILDING.md#testing-in-xemu)
+    (`tools/xemu_test.py`) that boots the dash in xemu, follows a script and
+    reports hangs with a stack trace.
+  * CI on GitHub Actions.
+
 ## Building
 
 Everything UnleashX needs is in this repository (its media and skins, the
@@ -43,7 +104,7 @@ third-party sources, the disc tool) except the Xbox SDK. Two work:
   RXDK installed:
 
   ```sh
-  git clone https://github.com/desukuran/unleashx-decomp.git && cd unleashx-decomp
+  git clone https://github.com/nrgst183/unleashx-decomp.git && cd unleashx-decomp
   make -f Makefile.rxdk -j8 xiso     # Linux, macOS or Windows (MSYS2/Git Bash); needs make and Python 3
   ```
 
@@ -82,7 +143,7 @@ console, FTP into xemu, and changing the media.
 * **Booting:** from the disc, and from the hard disk as the dashboard
   (`C:\xboxdash.xbe`).
 * **Look:** the menus, the 3D background, the built-in skins and a zipped one,
-  the screen saver.
+  the screen saver, in 480i and 720p widescreen.
 * **Control Panel:** the pages, saved to `Config.xml`, plus the Xbox info
   pages.
 * **Menu items:** password-protected items, the context menu, game
@@ -114,8 +175,8 @@ console, FTP into xemu, and changing the media.
 * Copying saves to a memory unit, and formatting one. xemu's memory units
   don't seem to support it.
 * The hard disk lock. It's too risky on a disk image.
-* Audio CDs, DVD movies, the IR remote, USB keyboards and mice, 5.1 sound
-  and HD video modes.
+* Audio CDs, DVD movies, the IR remote, USB keyboards and mice, 5.1 sound,
+  and the 480p and 1080i video modes.
 * The Visual Studio .NET 2003 project in a real IDE. Only the make build is
   tested.
 
