@@ -1,0 +1,6 @@
+# The game saves scan (tools/xemu_test.py tests/xemu/gamesaves.txt).
+wait 5000
+gamesaves
+savelist
+wait 3000
+end

@@ -522,6 +522,9 @@ HRESULT CUnleashX::Initialize()
 		}
 	}
 	BOOL defaults = FALSE;
+	// (Not in the original.) Right stick held: the frame stats (XBAppRun.cpp).
+	if (action == INPUT_RTHUMB_CLICK)
+		g_bShowFrameStats = TRUE;
 	if (action == INPUT_LTHUMB_CLICK)
 	{
 		// Left stick held: no vsync this run.
@@ -814,35 +817,20 @@ HRESULT CUnleashX::Initialize()
 		}
 	}
 
-	// The rest of the splash fade. (Fix: over at most 8 frames, each one
-	// vertical blank. The original went a step a frame, waiting for two
-	// blanks and 3 ms more each, so a dash that was ready held the splash
-	// for up to 2.6 seconds.)
+	// (Change: the rest of the splash fade is at the end, once the menu is
+	// made and drawn once unseen in the new mode (WarmUpMenu). The original
+	// faded the splash out here, then changed the mode on a black screen,
+	// and the menu's first frames, which make the menu and fill the font and
+	// texture caches, took over a tenth of a second on screen.)
 	if (m_pSplash != NULL)
-	{
-		int step = (fade + 7) / 8;
-		while (fade > 0)
-		{
-			CD3DLock d3dLock;
-			g_pd3dDevice->Clear(0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL, 0xFF000000, 1.0f, 0);
-			m_fSplashAlpha = (float)fade * 0.0125f;
-			DrawSplash(m_fSplashAlpha, mode);
-			fade -= step;
-			g_pd3dDevice->Swap(0);
-		}
-		fade = 0;
-		if (m_pSplash != NULL)
-		{
-			m_pSplash->Release();
-			m_pSplash = NULL;
-		}
-		m_pSplash = NULL;
-	}
+		m_fSplashAlpha = (float)fade * 0.0125f;
 
 	// The display filters.
 	if (!defaults && (video.m_bSoften || video.m_nFilterLevel != 5))
 	{
 		g_pd3dDevice->Clear(0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL, 0xFF000000, 1.0f, 0);
+		if (m_pSplash != NULL)
+			DrawSplash(m_fSplashAlpha, mode);   // (change: the splash stays up)
 		g_pd3dDevice->Swap(0);
 		g_pd3dDevice->SetSoftDisplayFilter(video.m_bSoften);
 		g_pd3dDevice->SetFlickerFilter(video.m_nFilterLevel);
@@ -871,6 +859,7 @@ HRESULT CUnleashX::Initialize()
 			g_pd3dDevice->GetDisplayMode(&mode);
 			if (m_pSplash != NULL)
 			{
+				g_pd3dDevice->Clear(0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL, 0xFF000000, 1.0f, 0);
 				DrawSplash(m_fSplashAlpha, mode);
 				g_pd3dDevice->Swap(0);
 			}
@@ -909,5 +898,39 @@ HRESULT CUnleashX::Initialize()
 	}
 	g_pSettings->m_nDisplayWidth = m_dwScreenWidth;
 	g_pSettings->m_nDisplayHeight = m_dwScreenHeight;
+
+	WarmUpMenu();
+	if (m_pSplash != NULL)
+	{
+		// The rest of the splash fade. (Fix: over at most 8 frames, each
+		// one vertical blank. The original went a step a frame, waiting for
+		// two blanks and 3 ms more each, so a dash that was ready held the
+		// splash for up to 2.6 seconds.)
+		int step = (fade + 7) / 8;
+		while (fade > 0)
+		{
+			CD3DLock d3dLock;
+			g_pd3dDevice->Clear(0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL, 0xFF000000, 1.0f, 0);
+			m_fSplashAlpha = (float)fade * 0.0125f;
+			DrawSplash(m_fSplashAlpha, mode);
+			fade -= step;
+			g_pd3dDevice->Swap(0);
+		}
+		m_pSplash->Release();
+		m_pSplash = NULL;
+	}
 	return S_OK;
+}
+
+// (Not in the original.) Under the splash, before it fades: the menu made,
+// if it's built (as FrameMove would on the first frame), and one frame of
+// it drawn but not shown, so the fonts' glyphs and the textures are ready.
+void CUnleashX::WarmUpMenu()
+{
+	CreatePendingMenu();
+	CD3DLock d3dLock;
+	g_bRenderUnseen = TRUE;
+	Render();
+	g_bRenderUnseen = FALSE;
+	g_pd3dDevice->BlockUntilIdle();
 }

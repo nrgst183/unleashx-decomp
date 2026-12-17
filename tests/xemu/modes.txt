@@ -1,0 +1,6 @@
+# The display modes Direct3D offers, the one in use, and the frame cost on
+# the idle main menu (tools/xemu_test.py tests/xemu/modes.txt --1080i).
+wait 6000
+modes
+perf 10000
+end

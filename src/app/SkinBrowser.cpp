@@ -185,7 +185,7 @@ HRESULT CSkinBrowser::Init(IDirect3DTexture8 *checked, IDirect3DTexture8 *unchec
 	m_fX = 30.0f;
 	m_fWidth = 580.0f;
 	m_fHeight = 460.0f;
-	ScaleToScreen(&m_fX, &m_fWidth, &m_fY, &m_fHeight, TRUE);
+	ScaleToScreenWide(&m_fX, &m_fWidth, &m_fY, &m_fHeight);   // (change: a wide picture's whole width)
 	m_pSoundMove = g_soundEffects.Find("Scroll");
 	g_fonts.Find("XboxDings", &m_pSymbolFont);
 	m_nSelected = -1;
@@ -208,7 +208,7 @@ void CSkinBrowser::Layout()
 	m_fX = 30.0f;
 	m_fWidth = 580.0f;
 	m_fHeight = 460.0f;
-	ScaleToScreen(&m_fX, &m_fWidth, &m_fY, &m_fHeight, TRUE);
+	ScaleToScreenWide(&m_fX, &m_fWidth, &m_fY, &m_fHeight);   // (change: a wide picture's whole width)
 }
 
 // 0x000F673A (this in esi)

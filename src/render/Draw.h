@@ -31,6 +31,12 @@ void DrawShadeFullScreen(IDirect3DTexture8 *texture, float alpha);   // 0x000A03
 // relative to 640x480 instead. Quirk: nothing changes (not even the
 // offset) when the screen is the skin's size; zero sizes stay zero.
 void ScaleToScreen(float *x, float *width, float *y, float *height, BOOL base640x480);   // 0x0009E34E
+// (Not in the original.) A screen's rectangle in 640x480 units, as
+// ScaleToScreen with base640x480, except that on a picture wider than 4:3
+// (16:9, the Windows build's window) it takes the picture's whole width
+// with the same margins at its sides, rather than staying in the 4:3
+// middle. For the full screens (file manager, settings, system info...).
+void ScaleToScreenWide(float *x, float *width, float *y, float *height);
 // The picture's shape (width / height) as seen, when it isn't the skins'
 // 4:3: the Windows build's window, the Xbox's widescreen modes (16:9); else
 // 0 (the Xbox's 4:3 modes, as the original). Then ScaleToScreen scales

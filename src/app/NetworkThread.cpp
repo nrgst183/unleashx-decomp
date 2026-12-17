@@ -34,7 +34,18 @@ void StartNetworkThread()
 		CloseHandle(g_hNetworkThread);
 		g_hNetworkThread = NULL;
 	}
-	g_hNetworkThread = (HANDLE)_beginthreadex(NULL, 0x10000, NetworkThread, NULL, 0, NULL);
+	// (Change: at the lowest priority. Its first look at the link sets the
+	// network chip up, which without a cable keeps the CPU busy for
+	// seconds; at the normal priority that held the main loop back past
+	// the screen's refreshes, so the menu ran at about 50 frames a second
+	// for its first 7 seconds. The original lowered it, to below normal,
+	// only once the network was up.)
+	g_hNetworkThread = (HANDLE)_beginthreadex(NULL, 0x10000, NetworkThread, NULL, 4 /* CREATE_SUSPENDED */, NULL);
+	if (g_hNetworkThread != NULL && g_hNetworkThread != INVALID_HANDLE_VALUE)
+	{
+		SetThreadPriority(g_hNetworkThread, THREAD_PRIORITY_LOWEST);
+		ResumeThread(g_hNetworkThread);
+	}
 }
 
 // The settings strings show the configuration actually in use (DHCP
@@ -294,7 +305,7 @@ unsigned __stdcall NetworkThread(void *)
 					}
 				}
 				ReadBackNetworkConfig(settings);
-				SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+				SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);   // (up from the lowest)
 				continue;
 			}
 		}

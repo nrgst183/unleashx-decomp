@@ -365,7 +365,7 @@ void CXboxInfo::Layout()
 	m_fX = 20.0f;
 	m_fWidth = 600.0f;
 	m_fHeight = 460.0f;
-	ScaleToScreen(&m_fX, &m_fWidth, &m_fY, &m_fHeight, TRUE);
+	ScaleToScreenWide(&m_fX, &m_fWidth, &m_fY, &m_fHeight);   // (change: a wide picture's whole width)
 }
 
 // 0x000D2200

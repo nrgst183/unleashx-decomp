@@ -4,9 +4,13 @@ FATX partitions), read-only. For tools/xemu_test.py, and by hand:
 
   python3 tools/fatx.py image.qcow2 ls E /uxtest
   python3 tools/fatx.py image.qcow2 get E /uxtest/log.txt log.txt
+  python3 tools/fatx.py mu.bin ls MU /
+
+The drive MU is a memory unit image (FATX from its first byte).
 
 A raw image (not qcow2) works too.
 """
+import os
 import struct
 import sys
 import zlib
@@ -19,6 +23,7 @@ PARTITIONS = {'E': (0xABE80000, 0x1312D6000), 'C': (0x8CA80000, 0x1F400000), 'X'
 class Raw:
     def __init__(self, path):
         self.f = open(path, 'rb')
+        self.size = os.path.getsize(path)
 
     def read(self, pos, size):
         self.f.seek(pos)
@@ -83,7 +88,10 @@ def open_image(path):
 class Fatx:
     def __init__(self, disk, letter):
         self.d = disk
-        self.base, self.size = PARTITIONS[letter.upper()]
+        if letter.upper() == 'MU':
+            self.base, self.size = 0, disk.size
+        else:
+            self.base, self.size = PARTITIONS[letter.upper()]
         sb = disk.read(self.base, 0x1000)
         if sb[:4] != b'FATX':
             raise ValueError('no FATX file system on %s:' % letter)

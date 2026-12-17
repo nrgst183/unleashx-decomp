@@ -183,7 +183,12 @@ static void SplitDestination(const std::string &source, std::string &destination
 // (3 not mounted, 112 full). (inlined in Copy and Move)
 static DWORD CheckFreeSpace(const std::string &destination)
 {
-	SDriveInfo *info = GetDriveInfo(StrLeft(destination, 1)[0]);
+	// (Fix: the drive mounted there. A memory unit is reached through the
+	// letter XAPI gave it, F: for 1A, which is also the slot of the hard
+	// disk's F: partition; the original checked that slot, so with F:
+	// enabled but not there a copy to memory unit 1A failed, "path not
+	// found".)
+	SDriveInfo *info = GetMountedDriveInfo(StrLeft(destination, 1)[0]);
 	if (info == NULL)
 		return 0;
 	if (!info->mounted)
@@ -271,8 +276,15 @@ static unsigned __stdcall CopyThread(void *)
 	CDirectory *dir = CreateDirObject(source.c_str());
 	if (dir == NULL)
 	{
-		SetLastError(ERROR_NOT_ENOUGH_MEMORY);
-		return ERROR_NOT_ENOUGH_MEMORY;
+		// (Fix: a failed operation, as the others end. The original
+		// returned with the operation still queued, so whatever waited for
+		// it waited for good.)
+		g_dwOperationError = ERROR_PATH_NOT_FOUND;
+		SetLastError(ERROR_PATH_NOT_FOUND);
+		g_bOperationFailed = TRUE;
+		g_bFileOperationActive = FALSE;
+		g_bFileOperationPaused = TRUE;
+		return 1;
 	}
 
 	if (dir->FileExists(source.c_str()))

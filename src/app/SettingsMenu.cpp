@@ -117,7 +117,7 @@ void CSettingsMenu::Layout()
 	m_fX = 30.0f;
 	m_fWidth = 580.0f;
 	m_fHeight = 440.0f;
-	ScaleToScreen(&m_fX, &m_fWidth, &m_fY, &m_fHeight, TRUE);
+	ScaleToScreenWide(&m_fX, &m_fWidth, &m_fY, &m_fHeight);   // (change: a wide picture's whole width)
 	for (int i = 0; i < PAGE_COUNT; i++)
 	{
 		if (m_pPages[i] != NULL)

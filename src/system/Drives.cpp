@@ -41,6 +41,21 @@ static SDriveInfo *InitDriveSlot(int index, char letter, int type)
 }
 
 // 0x000AA69E
+SDriveInfo *GetMountedDriveInfo(char drive)
+{
+	char letter = (char)toupper(drive);
+	SDriveInfo *info = GetDriveInfo(letter);
+	if (info != NULL && info->mounted && toupper(info->letter) == letter)
+		return info;
+	for (char slot = 'H'; slot <= 'O'; slot++)
+	{
+		SDriveInfo *unit = GetDriveInfo(slot);
+		if (unit != NULL && unit->mounted && toupper(unit->letter) == letter)
+			return unit;
+	}
+	return info;
+}
+
 SDriveInfo *GetDriveInfo(char drive)
 {
 	char letter = (char)toupper(drive);

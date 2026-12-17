@@ -1,0 +1,25 @@
+# Copying and deleting saves between the hard disk and a memory unit
+# (tools/xemu_test.py tests/xemu/gamesaves_copy.txt --mu --keep). Memory
+# unit 1A is the slot H:, which XAPI mounts as F:.
+wait 5000
+format H
+write F:\4d530004\TitleMeta.xbx TitleName=Halo
+write F:\4d530004\0A1B2C3D4E5F\SaveMeta.xbx Name=On the memory unit
+write F:\4d530004\0A1B2C3D4E5F\save.bin saved
+gamesaves
+savelist
+# Halo 2's newest save onto the memory unit: the game's files come along.
+savecopy hd 4d530064 0 1
+savelist
+ls F:\4d530064
+# The memory unit's Halo save onto the hard disk.
+savecopy mu 4d530004 0 0
+savelist
+ls E:\UDATA\4d530004
+# A save off the memory unit, then the whole Halo game off the hard disk.
+savedelete mu 4d530064 0
+savedelete hd 4d530004
+savelist
+ls E:\UDATA
+ls E:\TDATA
+end

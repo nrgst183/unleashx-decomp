@@ -25,6 +25,7 @@
 #include "../ui/MenuDialogs.h"
 #include "../ui/StringIds.h"
 #include "../filemgr/FileManager.h"
+#include "GameManager.h"
 #include "SettingsPages.h"
 
 CUnleashX *g_pApp;                         // 0x00276204
@@ -278,6 +279,7 @@ HRESULT CUnleashX::Cleanup()
 	ReleaseTexture(m_pFileIcon);
 	ReleaseTexture(m_pFolderIcon);
 	ReleaseTexture(m_pDashCellWall);
+	ReleaseTexture(g_pDashLiveAccount);
 	ReleaseTexture(m_pDashOrb);
 	for (int i = 0; i < 6; i++)
 		m_fonts[i].Destroy();

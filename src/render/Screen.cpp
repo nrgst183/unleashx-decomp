@@ -114,6 +114,24 @@ void ScaleToScreen(float *x, float *width, float *y, float *height, BOOL base640
 	}
 }
 
+void ScaleToScreenWide(float *x, float *width, float *y, float *height)
+{
+	float left = *x;
+	float right = 640.0f - (*x + *width);
+	ScaleToScreen(x, width, y, height, TRUE);
+	if (!(g_fPictureAspect > 0.0f))
+		return;
+	float unitX = 1.0f, unitY = 1.0f;
+	ScaleToScreen(NULL, &unitX, NULL, &unitY, TRUE);
+	float screenX = 0.0f, screenWidth = 0.0f;
+	GetScreenOrigin(&screenX, NULL);
+	GetScreenSize(&screenWidth, NULL);
+	if (unitX <= 0.0f || screenWidth / unitX <= 640.5f)
+		return;
+	*x = screenX + left * unitX;
+	*width = screenWidth - (left + right) * unitX;
+}
+
 // 0x0009E4D4 (x in ebx)
 // Zero values (and offsets) stay zero.
 void ScaleToScreenInt(DWORD *x, DWORD *y, DWORD *width, DWORD *height)

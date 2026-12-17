@@ -55,6 +55,10 @@ struct SDriveInfo
 extern SDriveInfo g_drives[DRIVE_INFO_COUNT];             // 0x00276388
 
 SDriveInfo *GetDriveInfo(char drive);                     // 0x000AA69E
+// (Not in the original.) The drive mounted at that letter in a path: its
+// slot, else the memory unit XAPI mounted there (memory unit 1A is the
+// slot H: but the drive F:, for one); else GetDriveInfo's.
+SDriveInfo *GetMountedDriveInfo(char drive);
 inline BOOL IsDriveInfoMounted(SDriveInfo *info)
 {
 	return info->mounted;

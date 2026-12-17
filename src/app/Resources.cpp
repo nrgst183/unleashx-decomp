@@ -15,6 +15,7 @@
 #include "../system/Drives.h"
 #include "../system/XipArchive.h"
 #include "../thirdparty/XUnzip.h"
+#include "GameManager.h"
 #include "UnleashX.h"
 
 // The MEDIA_FILE section: a zip of the media files. iMedia.dat in the
@@ -51,6 +52,8 @@ static void ExtractXipFile(CXipArchive &xip, unsigned index, const SXipItem &ite
 	if (!GetFileAttributesExA(path.c_str(), GetFileExInfoStandard, &data) || data.nFileSizeLow != item.entry.size)
 		xip.Extract(index, path.c_str());
 }
+
+IDirect3DTexture8 *g_pDashLiveAccount;
 
 // The MS dashboard's wall, logo and orb textures, from the XIP archives in
 // C:\xboxdashdata.* (or C:\).
@@ -103,6 +106,24 @@ static void LoadDashboardTextures(CUnleashX *app, const char *folder)
 		}
 	}
 	xip.Close();
+
+	// (Not in the original.) The Xbox Live account picture the memory
+	// screen uses, for the game saves screen's account rows: the 128 one
+	// for wider screens.
+	path = dashDir;
+	path.append("memory_files2.xip");
+	memset(&xip, 0, sizeof(xip));
+	if (g_pDashLiveAccount == NULL && xip.Open(path.c_str()) >= 0)
+	{
+		SXipItem item;
+		int index = xip.FindItem(app->m_dwScreenWidth > 640 ? "XboxLiveAccount128.xbx" : "XboxLiveAccount64.xbx", &item);
+		if (index >= 0)
+		{
+			ExtractXipFile(xip, (unsigned)index, item, folder, path);
+			LoadXprFileTexture(path.c_str(), &g_pDashLiveAccount, FALSE);   // (its own alpha; black stays)
+		}
+		xip.Close();
+	}
 
 	if (app->m_pDashCellWall == NULL || app->m_pDashLogo == NULL)
 		return;

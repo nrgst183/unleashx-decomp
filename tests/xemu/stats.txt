@@ -1,0 +1,6 @@
+# The frame stats readout at 1080i (tools/xemu_test.py tests/xemu/stats.txt --1080i).
+wait 5000
+stats
+perf 8000
+wait 15000
+end

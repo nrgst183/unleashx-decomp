@@ -195,7 +195,9 @@ void CFileManager::SetDefaultRect()
 	}
 	m_fWidth = 640.0f - m_fX * 2.0f;
 	m_fHeight = 480.0f - m_fY * 2.0f;
-	ScaleToScreen(&m_fX, &m_fWidth, &m_fY, &m_fHeight, TRUE);   // TODO: verify the arguments
+	// (Change: the whole width of a wide picture; the original kept to the
+	// 4:3 middle.)
+	ScaleToScreenWide(&m_fX, &m_fWidth, &m_fY, &m_fHeight);
 }
 
 // 0x00126362 (this in ebx)
@@ -213,9 +215,11 @@ void CFileManager::Layout()
 	float listHeight = m_fHeight - (s_fGap + s_fMarginY + header) * 2.0f;
 	if (m_bSideBySide)
 	{
-		float half = (m_fWidth - s_fMarginX) * 0.5f;
-		m_panes[0].SetRect(s_fMarginX + m_fX, listY, half - s_fMarginX, listHeight);
-		m_panes[1].SetRect(half + m_fX, listY, half - s_fMarginX, listHeight);
+		// (Fix: a margin at each side and one between. The original's
+		// right pane ended two margins short of the frame.)
+		float paneWidth = (m_fWidth - s_fMarginX * 3.0f) * 0.5f;
+		m_panes[0].SetRect(s_fMarginX + m_fX, listY, paneWidth, listHeight);
+		m_panes[1].SetRect(s_fMarginX * 2.0f + paneWidth + m_fX, listY, paneWidth, listHeight);
 	}
 	else
 	{
@@ -525,7 +529,25 @@ HRESULT CFileManager::Render()
 		wchar_t details[60];
 		memset(details, 0, sizeof(details));
 		wcscpy(details, current->m_szSize);
-		wcscat(details, L"  ");
+		if (pane->m_strPath.size() < 2 && current->m_szDate[0] != 0)
+		{
+			// (Change: a drive's, in the drive list, labeled. There the size
+			// is the free space (the space used on the DVD) and the date
+			// the total size, which the original showed side by side with
+			// nothing saying which was which.)
+			BOOL dvd = current->m_pszName != NULL && (current->m_pszName[0] == L'D' || current->m_pszName[0] == L'd');
+			wcscat(details, dvd ? L" used of " : L" free of ");
+		}
+		else if (current->m_bFolder)
+		{
+			// (Change: a folder's date alone; it has no size of its own,
+			// and the original showed a 0 before the date.)
+			details[0] = 0;
+		}
+		else
+		{
+			wcscat(details, L"  ");
+		}
 		wcscat(details, current->m_szDate);
 		float detailsWidth = m_pFont->GetTextWidth(details) + 4.0f;
 		textY = m_fLineHeight * 0.5f + y + 4.0f;

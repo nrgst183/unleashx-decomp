@@ -470,6 +470,26 @@ static void OpenFileManager(CUnleashX *app, CXmlElement *item)
 	OpenFileManagerAt(app, path.c_str());
 }
 
+// (Split out of the SavesManager action for the test script.)
+void OpenGameSaves(CUnleashX *app)
+{
+	if (app->m_pGameManager == NULL)
+	{
+		app->m_pGameManager = new CGameManager;
+		if (app->m_pGameManager != NULL && FAILED(app->m_pGameManager->Init(&app->m_fonts[4], app->m_pOrb, app->m_pEarthEnvMap)))
+		{
+			delete app->m_pGameManager;
+			app->m_pGameManager = NULL;
+		}
+		Sleep(5);
+	}
+	if (app->m_pGameManager != NULL)
+	{
+		app->m_pGameManager->Show();
+		app->SetMode(MODE_GAMEMANAGER);
+	}
+}
+
 // (Split out of OpenFileManager for the test script.)
 void OpenFileManagerAt(CUnleashX *app, const char *path)
 {
@@ -545,28 +565,10 @@ BOOL CUnleashX::CMenuEvent::OnItemSelected(CXmlElement *item)
 	}
 	if (StrCmpNoCase(cmd, "SavesManager") == 0 || StrCmpNoCase(cmd, "GameManager") == 0)
 	{
-		if (g_pSettings->m_bRunFromDVD)
-		{
-			StrFormat(message, "'%s(%s)' Action command is not available when in DVD mode",
-			          item->GetValue().c_str(), item->GetAttribute("Action").c_str());
-			app->ShowMessage(message.c_str(), L"Invalid Command");
-			return FALSE;
-		}
-		if (app->m_pGameManager == NULL)
-		{
-			app->m_pGameManager = new CGameManager;
-			if (app->m_pGameManager != NULL && FAILED(app->m_pGameManager->Init(&app->m_fonts[4], app->m_pOrb, app->m_pEarthEnvMap)))
-			{
-				delete app->m_pGameManager;
-				app->m_pGameManager = NULL;
-			}
-			Sleep(5);
-		}
-		if (app->m_pGameManager != NULL)
-		{
-			app->m_pGameManager->Show();
-			app->SetMode(MODE_GAMEMANAGER);
-		}
+		// (Change: from DVD too. The original refused it there ("not
+		// available when in DVD mode"), though the screen only works on the
+		// hard disk's and the memory units' folders.)
+		OpenGameSaves(app);
 		return TRUE;
 	}
 	if (StrCmpNoCase(cmd, "Settings") == 0)

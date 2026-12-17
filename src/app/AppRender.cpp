@@ -222,6 +222,10 @@ void DrawPointer(int x, int y, float alpha)
 	g_pd3dDevice->DrawVerticesUP(D3DPT_LINELOOP, 7, outline, sizeof(SScreenVertex));
 }
 
+// (Not in the original.) Render draws without showing the frame: see
+// CUnleashX::WarmUpMenu.
+BOOL g_bRenderUnseen;
+
 // 0x000F0097
 HRESULT CUnleashX::Render()
 {
@@ -319,6 +323,21 @@ pointer:
 		}
 	}
 
+	// (Not in the original.) The frame stats (XBAppRun.cpp): bottom center,
+	// inside the TV's safe area, between the skin's bottom corners.
+	if (g_bShowFrameStats && g_szFrameStats[0] != 0)
+	{
+		CXBFont *font = g_skin.m_pInfoFont != NULL ? g_skin.m_pInfoFont : &m_fonts[3];
+		float x = 320.0f, y = 412.0f;
+		ScaleToScreen(&x, NULL, &y, NULL, TRUE);
+		float savedScaleX = font->m_fScaleFactorX, savedScaleY = font->m_fScaleFactorY;
+		float scale = GetSkinTextScale();   // (the size the skin's own texts are)
+		font->SetScaleFactors(scale, scale);
+		DrawTextCentered(font, x + 2.0f, y + 2.0f, g_szFrameStats, 0xFF000000, XBFONT_CENTER_X);
+		DrawTextCentered(font, x, y, g_szFrameStats, 0xFFFFFF00, XBFONT_CENTER_X);
+		font->SetScaleFactors(savedScaleX, savedScaleY);
+	}
+
 present:
 	// Back to the states the rest of the code expects. (The original writes
 	// most of these into D3D's state cache.)
@@ -356,6 +375,12 @@ present:
 	}
 	// (The frames are paced by the device's parameters: see
 	// PacedPresentParameters, Draw.h.)
+	if (g_bRenderUnseen)
+		return S_OK;   // (WarmUpMenu: drawn, not shown)
+#if defined(_XBOX) && !defined(UX_WIN32)
+	if (g_bShowFrameStats)
+		g_dwFrameFence = g_pd3dDevice->InsertFence();   // (the GPU through this frame: XBAppRun.cpp)
+#endif
 	try
 	{
 		g_pd3dDevice->Swap(0);

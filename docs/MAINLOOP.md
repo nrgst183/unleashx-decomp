@@ -49,6 +49,7 @@ and what `FrameMove` (`src/app/FrameMove.cpp`) and `Render`
    | BACK + right trigger | Switches the Xbox to NTSC-M (if it isn't already) and reboots. |
    | BACK + left trigger | Switches the Xbox to PAL-I (if it isn't already) and reboots. |
    | Left stick click | No vsync for this run. |
+   | Right stick click | The frame stats at the bottom of the screen for this run (not in the original): frames a second, the longest gap between two frames, the time from the start of drawing until the GPU is through the frame (average / worst), and FrameMove's time, in ms, each over the last second. A mode keeps up with the TV when every frame is drawn in under 16.7 ms (60 a second). |
 7. **Sound.** 5.1 is forced on when the Xbox is set to stereo and 5.1 is
    enabled. DirectSound gets the light HRTF and the effects image
    `dsstdfx.bin`, from the data folder or its parent. Without DirectSound,
@@ -62,18 +63,27 @@ and what `FrameMove` (`src/app/FrameMove.cpp`) and `Render`
      `.zip` in it.
 9. **Prompts and threads.** After a cold boot (invalid clock), the clock
    prompt appears. The monitor thread starts, and the network thread does
-   too if the network is on. If the system is locked, the startup password
+   too if the network is on. (Change: the network thread starts at the
+   lowest priority, and goes up to below normal once the network is up, as
+   before. Its first look at the cable sets the network chip up, which
+   without a cable keeps the CPU busy for seconds; at the normal priority
+   the menu ran at about 50 frames a second for its first 7 seconds.) If the system is locked, the startup password
    ("Enter System Password" on the keyboard) or the button passcode is
    shown.
 10. **Intro.** Once the skin has loaded, its intro movie plays (if it has
     one). A or B skips it. Then come the warnings for a bad `Config.xml` or
     skin, and the Live Update check if the update installer launched this
     build.
-11. **Finish.** The splash finishes fading. The soft-display and flicker
-    filters are applied when they aren't the defaults. If the mode changed,
-    the device is reset. Finally the screen calibration from `videoset.dat`
-    is applied when it fits the display: the top-left corner within 10%,
-    and the bottom-right past 90%.
+11. **Finish.** The soft-display and flicker filters are applied when they
+    aren't the defaults. If the mode changed, the device is reset. The
+    screen calibration from `videoset.dat` is applied when it fits the
+    display: the top-left corner within 10%, and the bottom-right past 90%.
+    Then the menu is made and drawn once without being shown, and the
+    splash finishes fading. (Change: the original faded the splash out
+    before the filters and the mode change, so the mode changed on a black
+    screen, and the menu's first frames, which make the menu and fill the
+    font and texture caches, took over a tenth of a second on screen. The
+    splash now stays up through all of it.)
 
 ### Where the resources come from
 
@@ -196,7 +206,8 @@ keyboard up) and the remote's MENU go back to the menu.
   seconds; the message box counts down "Xbox will shutdown in... N
   seconds". Answering any message box cancels it.
 * **Soundtracks:** once requested, the music manager is created on a
-  thread. While it plays it's checked every frame (moving on to the next
+  thread. (Change: without the original's 40 ms sleep after starting it,
+  which held up the menu's second frame.) While it plays it's checked every frame (moving on to the next
   song); when it stops, it's started again if soundtrack mode is on, and
   paused while a preview video with sound plays (unless the skin's preview
   allows music).

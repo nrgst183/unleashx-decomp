@@ -43,6 +43,11 @@ public:
 	// Writes a file's data to path; a directory is skipped (S_OK).
 	// (this in ecx)
 	HRESULT Extract(unsigned index, const char *path);   // 0x000BDAC0
+	// (Not in the original.) The file of that name (case-insensitively)
+	// through the name table, which GetItem doesn't use: its index, with
+	// item filled in, or -1. (In memory_files2.xip, for one, the names
+	// aren't in the files' order.)
+	int FindItem(const char *name, SXipItem *item);
 
 	char m_magic[4];              // +0x00 "XIP0"
 	DWORD m_dwDataOffset;         // +0x04
@@ -50,7 +55,7 @@ public:
 	WORD m_wNameCount;            // +0x0A
 	DWORD m_dwDataSize;           // +0x0C
 	SXipFileEntry *m_pEntries;    // +0x10
-	DWORD *m_pNameTable;          // +0x14 read but not used
+	DWORD *m_pNameTable;          // +0x14 per name: its file (low word), its offset in the names (high)
 	FILE *m_pFile;                // +0x18
 	DWORD m_dwNamesOffset;        // +0x1C
 	DWORD m_dwNamesSize;          // +0x20

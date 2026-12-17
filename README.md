@@ -50,6 +50,10 @@ file manager features and a Windows build. See
   * In 480p, 720p, 1080i and widescreen modes, skins are scaled evenly and
     centered instead of stretched, and the 3D view is 16:9, so the orb stays
     round and where the skin puts it.
+  * The full screens (file manager, game saves, settings, system info, the
+    skin browser and the text editor) use the whole width of a 16:9 or
+    wider picture, with the same margins, rather than a 4:3 box in the
+    middle. The game saves grid gets more columns to fill it.
   * Sharper fonts in HD: each font has an `@2x` version with a texture twice
     the size.
 * **Boot:**

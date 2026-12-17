@@ -39,6 +39,71 @@ static std::string MetaValue(std::string text)
 	return text;
 }
 
+// (Not in the original.) The value of a "Key=Value" line, the key matched
+// case-insensitively at a line's start; else, as MetaValue, the first
+// line's. (SaveMeta.xbx and TitleMeta.xbx can hold more than one line.)
+static bool MetaFind(const std::string &text, const char *key, std::string &value)
+{
+	size_t keyLength = strlen(key);
+	size_t line = 0;
+	while (line < text.size())
+	{
+		size_t end = text.find_first_of("\r\n", line);
+		if (end == std::string::npos)
+			end = text.size();
+		if (end - line > keyLength && text[line + keyLength] == '=' &&
+		    StrCmpNoCase(text.substr(line, keyLength), key) == 0)
+		{
+			value = text.substr(line + keyLength + 1, end - line - keyLength - 1);
+			return true;
+		}
+		line = end + 1;
+	}
+	return false;
+}
+
+static std::string MetaField(const std::string &text, const char *key)
+{
+	std::string value;
+	if (MetaFind(text, key, value))
+		return value;
+	return MetaValue(text);
+}
+
+// (Not in the original; the MS dashboard's GetDirectoryBlocks.) The 16 KB
+// blocks a folder takes: one for the folder, each file rounded up to a
+// block, and the folders inside counted the same way. It works on the
+// memory units too, which MapFolderToDrive can't map.
+static DWORD DirectoryBlocks(const char *folder)
+{
+	std::string base = folder;
+	StrAddBackslash(base);
+	std::string pattern = base;
+	pattern.append("*");
+	WIN32_FIND_DATAA found;
+	HANDLE find = FindFirstFileA(pattern.c_str(), &found);
+	if (find == INVALID_HANDLE_VALUE)
+		return 1;
+	DWORD blocks = 1;
+	do
+	{
+		if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+			blocks += (found.nFileSizeLow + 0x3FFF) / 0x4000;
+		else if (found.cFileName[0] != '.')
+			blocks += DirectoryBlocks((base + found.cFileName).c_str());
+	} while (FindNextFileA(find, &found));
+	FindClose(find);
+	return blocks;
+}
+
+// (Not in the original.) Newest first, as the MS dashboard lists saves.
+static bool SaveNewer(const CGameSaveItem *a, const CGameSaveItem *b)
+{
+	if (a->m_ftWrite.dwHighDateTime != b->m_ftWrite.dwHighDateTime)
+		return a->m_ftWrite.dwHighDateTime > b->m_ftWrite.dwHighDateTime;
+	return a->m_ftWrite.dwLowDateTime > b->m_ftWrite.dwLowDateTime;
+}
+
 // ---- CGameSaveItem ---------------------------------------------------------
 
 // 0x0011D4B0
@@ -74,6 +139,8 @@ void CGameSaveItem::Init(const XGAME_FIND_DATA &data, const char *gamePath)
 	memset(time, 0, sizeof(time));
 	FormatFileTime(&data.wfd.ftLastWriteTime, date, time, FALSE, CAppSettings::GetInstance()->m_prefs.m_bUse24HFormat);
 	swprintf(m_szDate, 20, L"%s %s", date, time);
+	m_ftWrite = data.wfd.ftLastWriteTime;
+	m_pAccount = NULL;
 	m_unknownC0 = 0;
 	m_pImage = NULL;
 	m_bImageTried = FALSE;
@@ -114,9 +181,42 @@ CGameSaveItem::CGameSaveItem(const XCONTENT_FIND_DATA &data, const char *gamePat
 	m_bContent = TRUE;
 }
 
+CGameSaveItem::CGameSaveItem(const SLiveAccount &account)
+{
+	m_pszPath = new char[0x104];
+	memset(m_pszPath, 0, 0x104);
+	m_pszTitle = new wchar_t[0x80];
+	memset(m_pszTitle, 0, 0x80 * sizeof(wchar_t));
+	char gamertag[sizeof(account.gamertag) + 1];
+	memcpy(gamertag, account.gamertag, sizeof(account.gamertag));
+	gamertag[sizeof(account.gamertag)] = 0;
+	wchar_t wide[sizeof(gamertag)];
+	StrUtf8ToWide(gamertag, wide, (int)sizeof(gamertag) - 1);
+	swprintf(m_pszTitle, 0x80, L"\"%s\"", wide);
+	memset(m_szDate, 0, sizeof(m_szDate));
+	memset(m_szFolder, 0, sizeof(m_szFolder));
+	wcscpy(m_szFolder, L"Xbox Live");
+	memset(m_szSize, 0, sizeof(m_szSize));
+	wcscpy(m_szSize, L"Xbox Live account");
+	memset(m_szBlocks, 0, sizeof(m_szBlocks));
+	if (account.options & LIVE_ACCOUNT_PASSCODE)
+		wcscpy(m_szBlocks, L"Passcode on");
+	m_unknownC0 = 0;
+	m_pImage = NULL;
+	m_bImageTried = TRUE;   // (no picture of its own: the default one)
+	m_fSizeKB = 0.0f;
+	m_dwBlocks = 0;
+	m_bContent = FALSE;
+	m_unknownD8 = 0;
+	memset(&m_ftWrite, 0, sizeof(m_ftWrite));
+	m_pAccount = new SLiveAccount(account);
+}
+
 // 0x0011BF60
 CGameSaveItem::~CGameSaveItem()
 {
+	delete m_pAccount;
+	m_pAccount = NULL;
 	std::string image = m_pszPath != NULL ? m_pszPath : "";
 	StrAddBackslash(image);
 	image.append("saveimage.xbx");
@@ -137,29 +237,12 @@ void CGameSaveItem::ComputeSize()
 {
 	memset(m_szSize, 0, sizeof(m_szSize));
 	memset(m_szBlocks, 0, sizeof(m_szBlocks));
-	SDriveInfo info;
-	memset(&info, 0, sizeof(info));
-	MapFolderToDrive(&info, 'V', m_pszPath);
-	if (!info.mounted)
-	{
-		// Count the bytes: a block is 16 KB.
-		g_nOperationFolders = 0;
-		g_nOperationFiles = 0;
-		g_ullOperationTotal = 0;
-		g_ullOperationBytes = 0;
-		g_ullOperationDone = 0;
-		g_bFileOperationPaused = FALSE;
-		g_bCancelOperation = FALSE;
-		CountFolder(m_pszPath);
-		double bytes = (double)(LONGLONG)g_ullOperationBytes;
-		m_fSizeKB = (float)(bytes * (1.0 / 1024.0));
-		m_dwBlocks = (DWORD)ceil(bytes * (1.0 / 16384.0));
-	}
-	else
-	{
-		m_dwBlocks = XGetDisplayBlocks("V:\\");
-		m_fSizeKB = (float)(UINT)(m_dwBlocks << 4);
-	}
+	// (Change: the MS dashboard's count, the same on the hard disk and the
+	// memory units: see DirectoryBlocks. The original mapped the folder as
+	// V: for XGetDisplayBlocks, which only works on the hard disk, and
+	// otherwise counted the bytes through the file operations' counters.)
+	m_dwBlocks = DirectoryBlocks(m_pszPath);
+	m_fSizeKB = (float)(UINT)(m_dwBlocks << 4);
 	FormatDoubleW(m_szSize, 2, TRUE, m_fSizeKB);
 	FormatIntW(m_szBlocks, m_dwBlocks);
 	wcscat(m_szSize, L" KB");
@@ -215,6 +298,10 @@ SGameEntry::SGameEntry(const char *gamePath, const wchar_t *gameName, BOOL memor
 	image = NULL;
 	imagesLoaded = FALSE;
 	onMemoryUnit = memoryUnit;
+	broken = FALSE;
+	liveAccounts = FALSE;
+	driveLetter = path[0];
+	muPort = muSlot = 0;
 	// (Not set by the original.)
 	sizeKB = 0.0f;
 	blocks = 0;
@@ -247,51 +334,77 @@ void SGameEntry::FreeSaves()
 }
 
 // 0x0011D64D
+// (Change: the saves as the MS dashboard lists them (its TitleCollection's
+// ScanSavedGames), the same on the hard disk and the memory units: every
+// folder in the game's folder with a name of up to 15 characters is a save,
+// named by its SaveMeta.xbx Name (else by the folder's name), newest first.
+// The original listed the hard disk's with XFindFirstSaveGame, and on a
+// memory unit read each save's name only to drop it, so those games showed
+// "0 Saves". The sizes are the MS dashboard's blocks (DirectoryBlocks), on
+// the hard disk the game's UDATA and TDATA folders together.)
 void SGameEntry::LoadSaves()
 {
 	FreeSaves();
 	UINT savesFound = 0;
 	UINT contentFound = 0;
-	blocks = 0;
-	sizeKB = 0.0f;
+	std::string folder = path;
+	StrAddBackslash(folder);
+	std::string pattern = folder;
+	pattern.append("*");
+	WIN32_FIND_DATAA found;
+	HANDLE find = FindFirstFileA(pattern.c_str(), &found);
+	if (find != INVALID_HANDLE_VALUE)
+	{
+		do
+		{
+			if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || found.cFileName[0] == '.' ||
+			    strlen(found.cFileName) > 15)
+				continue;
+			XGAME_FIND_DATA data;
+			memset(&data, 0, sizeof(data));
+			data.wfd = found;
+			std::string name = found.cFileName;
+			std::string meta = folder;
+			meta.append(found.cFileName);
+			meta.append("\\SaveMeta.xbx");
+			meta = ReadMetaFile(meta.c_str());
+			if (meta.size() != 0)
+			{
+				// (Up to a NUL: a damaged SaveMeta.xbx can be all zeros,
+				// which is no name; then the folder's.)
+				std::string value = MetaField(meta, "Name").c_str();
+				if (value.size() != 0)
+					name = value;
+			}
+			StrUtf8ToWide(name.c_str(), data.szSaveGameName,
+			              (int)(sizeof(data.szSaveGameName) / sizeof(data.szSaveGameName[0])) - 1);
+			CGameSaveItem *save = new CGameSaveItem(data, folder.c_str());
+			if (save != NULL)
+			{
+				saves.push_back(save);
+				savesFound++;
+			}
+		} while (FindNextFileA(find, &found));
+		FindClose(find);
+	}
+	if (saves.size() > 1)
+		std::sort(saves.begin(), saves.end(), SaveNewer);
+	blocks = DirectoryBlocks(path);
 	if (!onMemoryUnit)
 	{
-		// The saves (XFindFirstSaveGame on the game's folder as M:).
-		SDriveInfo info;
-		memset(&info, 0, sizeof(info));
-		if (DirectoryExists(path) && (MapFolderToDrive(&info, 'M', path), info.mounted))
-		{
-			XGAME_FIND_DATA data;
-			HANDLE find = XFindFirstSaveGame("M:\\", &data);
-			if (find != INVALID_HANDLE_VALUE)
-			{
-				do
-				{
-					CGameSaveItem *save = new CGameSaveItem(data, path);
-					if (save != NULL)
-					{
-						saves.push_back(save);
-						savesFound++;
-						sizeKB = save->m_fSizeKB + sizeKB;
-					}
-				} while (XFindNextSaveGame(find, &data));
-				XFindClose(find);
-			}
-			blocks = XGetDisplayBlocks("M:\\");
-			if (blocks != 0)
-				sizeKB = (float)(UINT)(blocks << 4);
-		}
 		// The downloaded content (the same folder under TDATA, as T:).
 		std::string content = path;
 		StrReplaceAll(content, "UDATA", "TDATA");
 		if (DirectoryExists(content.c_str()))
 		{
+			SDriveInfo info;
+			memset(&info, 0, sizeof(info));
 			MapFolderToDrive(&info, 'T', content.c_str());
 			if (info.mounted)
 			{
 				XCONTENT_FIND_DATA data;
-				HANDLE find = XFindFirstContent("T:\\", 0, &data);
-				if (find != INVALID_HANDLE_VALUE)
+				HANDLE findContent = XFindFirstContent("T:\\", 0, &data);
+				if (findContent != INVALID_HANDLE_VALUE)
 				{
 					do
 					{
@@ -303,62 +416,30 @@ void SGameEntry::LoadSaves()
 							item->m_bContent = TRUE;
 							saves.push_back(item);
 							contentFound++;
-							sizeKB = item->m_fSizeKB + sizeKB;
 						}
-					} while (XFindNextContent(find, &data));
-					XFindClose(find);
+					} while (XFindNextContent(findContent, &data));
+					XFindClose(findContent);
 				}
-				blocks += XGetDisplayBlocks("T:\\");
-				if (blocks != 0)
-					sizeKB = (float)(UINT)(blocks << 4);
 			}
+			blocks += DirectoryBlocks(content.c_str());
 		}
-		FormatDoubleW(sizeText, 2, TRUE, sizeKB);
-		FormatIntW(blocksText, blocks);
-		wcscat(sizeText, L" KB");
-		wcscat(blocksText, L" Blocks");
+	}
+	sizeKB = (float)(UINT)(blocks << 4);
+	// (Fix: the counts are kept; the original never set them, so the delete
+	// question said "0 Saves".)
+	saveCount = savesFound;
+	contentCount = contentFound;
+	FormatDoubleW(sizeText, 2, TRUE, sizeKB);
+	FormatIntW(blocksText, blocks);
+	wcscat(sizeText, L" KB");
+	wcscat(blocksText, L" Blocks");
+	if (!onMemoryUnit)
+	{
 		swprintf(countText, 44, L"%u Saves, %u Contents", savesFound, contentFound);
 	}
 	else
 	{
-		// A memory unit: each save folder's SaveMeta.xbx name is read, but
-		// (quirk) no save is added, so the game shows none.
-		std::string folder = path;
-		if (StrRight(folder, 1).compare("\\") != 0)
-			folder.append("\\");
-		std::string pattern = folder;
-		pattern.append("*");
-		WIN32_FIND_DATAA found;
-		HANDLE find = FindFirstFileA(pattern.c_str(), &found);
-		if (find != INVALID_HANDLE_VALUE)
-		{
-			do
-			{
-				if (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
-				{
-					std::string meta = folder;
-					meta.append(found.cFileName);
-					meta.append("\\SaveMeta.xbx");
-					if (FileExists(meta.c_str()))
-					{
-						std::string saveName = ReadMetaFile(meta.c_str());
-						if (saveName.size() != 0)
-						{
-							saveName = MetaValue(saveName);
-							wchar_t title[0x80];
-							StrUtf8ToWide(saveName.c_str(), title, 0x80 - 1);   // (fix: the size excludes the terminator)
-							(void)title;
-						}
-					}
-				}
-			} while (FindNextFileA(find, &found));
-			CloseHandle(find);
-		}
-		FormatDoubleW(sizeText, 2, TRUE, sizeKB);
-		FormatIntW(blocksText, blocks);
-		FormatIntW(countText, (int)saves.size());
-		wcscat(sizeText, L" KB");
-		wcscat(blocksText, L" Blocks");
+		FormatIntW(countText, (int)savesFound);
 		wcscat(countText, L" Saves");
 	}
 }
@@ -440,6 +521,18 @@ CGameManager::CGameManager()
 	m_pSettings = CAppSettings::GetInstance();
 	// (Not set by the original.)
 	m_pSoundDone = NULL;
+	m_bRescanAfterCopy = FALSE;
+	m_bLiveCopyPending = FALSE;
+	m_nLiveCopyDestination = 0;
+	m_hRefreshThread = NULL;
+	m_bRefreshDone = FALSE;
+	m_bRefreshForce = FALSE;
+	m_bRefreshRunForced = FALSE;
+	m_dwNextRefresh = 0;
+	m_dwListSignature = 0;
+	m_dwPendingSignature = 0;
+	m_pPendingGames = NULL;
+	m_nColumns = 4;
 	m_unknown1BC = 0;
 	memset(m_world, 0, sizeof(m_world));
 	memset(m_unknown204, 0, sizeof(m_unknown204));
@@ -448,6 +541,19 @@ CGameManager::CGameManager()
 // 0x0011BC38
 CGameManager::~CGameManager()
 {
+	if (m_hRefreshThread != NULL)
+	{
+		WaitForSingleObject(m_hRefreshThread, INFINITE);
+		CloseHandle(m_hRefreshThread);
+		m_hRefreshThread = NULL;
+	}
+	if (m_pPendingGames != NULL)
+	{
+		for (size_t i = 0; i < m_pPendingGames->size(); i++)
+			delete (*m_pPendingGames)[i];
+		delete m_pPendingGames;
+		m_pPendingGames = NULL;
+	}
 	m_pFont = NULL;
 	m_pSymbolFont = NULL;
 	m_pTitleFont = NULL;
@@ -555,6 +661,7 @@ HRESULT CGameManager::Init(CXBFont *font, IDirect3DTexture8 *defaultIcon, IDirec
 void CGameManager::Show()
 {
 	m_bOpen = TRUE;
+	m_dwNextRefresh = GetTickCount();   // (not in the original: a look right away)
 	if (m_pDownloadMenu != NULL)
 		m_pDownloadMenu->Show(0);
 	if (m_pSession != NULL)
@@ -585,6 +692,34 @@ void CGameManager::Layout()
 	if (m_fScaleY < 1.0f)
 		m_fScaleY = 1.0f;
 	m_fWidth = m_fScaleX * m_fWidth;
+
+	// (Change: a picture wider than 4:3 (16:9, the Windows build's window)
+	// gives the screen its extra width, the margins as they are, and the
+	// save grid as many columns as fit, up to 8. The original's layout kept
+	// to the 4:3 middle.)
+	int columns = 4;
+	float screenX = 0.0f, screenWidth = 0.0f;
+	GetScreenOrigin(&screenX, NULL);
+	GetScreenSize(&screenWidth, NULL);
+	float units = screenWidth / m_fScaleX;   // the picture's width in 640x480 units
+	if (units > 640.5f)
+	{
+		float extra = units - 640.0f;
+		m_fX = screenX + m_fScaleX * 80.0f;
+		m_fWidth = m_fScaleX * (480.0f + extra);
+		columns = 4 + (int)(extra / 72.0f);
+		if (columns > 8)
+			columns = 8;
+	}
+	if (columns != m_nColumns)
+	{
+		// The selection stays on its save.
+		m_nColumns = columns;
+		m_nSaveColumn = m_nSave % m_nColumns;
+		m_nSaveRow = m_nSave / m_nColumns;
+		if (m_nGame >= 0 && m_nGame < (int)m_games.size() && m_games[m_nGame] != NULL)
+			m_nSaveRows = RowsOf(m_games[m_nGame]->saves.size());
+	}
 }
 
 // 0x0011C52C
@@ -619,13 +754,11 @@ void CGameManager::ShowMessage(const char *text, const wchar_t *title, int butto
 	}
 }
 
-// Sorts the hard disk's games by name (case-insensitive). (Quirk: a game
-// on a memory unit is "less" than anything; there are none yet when it's
-// used.) 0x00020C2D
+// By name, case-insensitively. 0x00020C2D (Change: each drive's games are
+// sorted, as in the MS dashboard. The original sorted only the hard disk's,
+// and took any game on a memory unit as "less".)
 static bool GameLess(const SGameEntry *a, const SGameEntry *b)
 {
-	if (a->onMemoryUnit)
-		return true;
 	return _wcsicmp(a->name, b->name) < 0;
 }
 
@@ -635,6 +768,13 @@ void CGameManager::ScanGames()
 	if (m_bLoaded)
 		return;
 	m_games.clear();
+	m_dwListSignature = GamesSignature();
+	ListGames(m_games);
+	FinishScan();
+}
+
+void CGameManager::ListGames(std::vector<SGameEntry *> &games)
+{
 	// First E:\UDATA, then the memory units H: to O: (slots 1-8).
 	int first = 0;
 	int last = 1;
@@ -642,7 +782,9 @@ void CGameManager::ScanGames()
 	{
 		for (int slot = first; slot < last; slot++)
 		{
+			size_t slotStart = games.size();
 			BOOL memoryUnit = FALSE;
+			char root = 'E';
 			WIN32_FIND_DATAA found;
 			HANDLE find;
 			if (slot == 0)
@@ -656,11 +798,21 @@ void CGameManager::ScanGames()
 				if (drive == NULL || !drive->mounted)
 					continue;
 				std::string pattern;
-				StrFormat(pattern, "%c:\\*", letter);
+				// (Fix: through the letter XAPI mounted the unit as (the
+				// slot's letter field: memory unit 1A is F:, for one), not
+				// the slot's own H: to O:, which only name the slots. The
+				// original listed H: to O: and found nothing on a unit.)
+				root = drive->letter;
+				StrFormat(pattern, "%c:\\*", root);
 				find = FindFirstFileA(pattern.c_str(), &found);
 				memoryUnit = TRUE;
 			}
-			UnmountDrive('M');
+			// (Change: M: is left alone. The original unmounted it here and
+			// mounted it again after each drive, as LoadSaves borrowed it
+			// for XFindFirstSaveGame; but M: is also memory unit slot 3B,
+			// and unmounting that slot while it's empty unmounted memory
+			// unit 1A (the slot's unit index is still 0), so a unit in 1A
+			// was gone before its games were read.)
 			if (find != INVALID_HANDLE_VALUE)
 			{
 				do
@@ -668,46 +820,61 @@ void CGameManager::ScanGames()
 					if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
 						continue;
 					// A game folder: TitleMeta.xbx has "TitleName=...".
+					// (Change: as in the MS dashboard, a folder without a
+					// readable one is a "Broken Game", so it can still be
+					// seen and deleted; the original left it out. The
+					// dashboard's own data, fffe0000, isn't a game.)
+					if (StrCmpNoCase(found.cFileName, "fffe0000") == 0)
+						continue;
 					std::string folder = "E:\\UDATA\\";
 					if (memoryUnit)
-						StrFormat(folder, "%c:\\", slot + 'G');
+						StrFormat(folder, "%c:\\", root);
 					folder.append(found.cFileName);
 					folder.append("\\TitleMeta.xbx");
 					std::string meta = ReadMetaFile(folder.c_str());
 					if (meta.size() != 0)
+						meta = MetaField(meta, "TitleName");
+					BOOL broken = meta.size() == 0;
+					if (broken)
+						meta = "Broken Game";
 					{
 						if (!memoryUnit)
 							StrFormat(folder, "E:\\UDATA\\%s\\", found.cFileName);
 						else
-							StrFormat(folder, "%c:\\%s\\", slot + 'G', found.cFileName);
-						meta = MetaValue(meta);
+							StrFormat(folder, "%c:\\%s\\", root, found.cFileName);
 						wchar_t title[0x80];
 						StrUtf8ToWide(meta.c_str(), title, 0x80 - 1);   // (fix: the size excludes the terminator)
 						SGameEntry *game = new SGameEntry(folder.c_str(), title, slot != 0, found.cFileName);
 						if (game != NULL)
 						{
 							game->titleNumber = atol(found.cFileName);
+							game->broken = broken;
 							game->LoadSaves();
-							m_games.push_back(game);
+							games.push_back(game);
 							Sleep(5);
 						}
 					}
 				} while (FindNextFileA(find, &found));
 				CloseHandle(find);
-				MountDrive('M');
 			}
 			Sleep(5);
-			MountDrive('M');
+			// This drive's games in order of name.
+			if (games.size() - slotStart > 1)
+				std::sort(games.begin() + slotStart, games.end(), GameLess);
+			// Then its Xbox Live accounts, as the MS dashboard's row.
+			AddLiveAccountsRow(games, memoryUnit, memoryUnit ? GetDriveInfo((char)(slot + 'G')) : NULL);
 		}
 		if (first != 0)
 			break;
-		// The hard disk's games in order of name, then the memory units.
+		// The hard disk, then the memory units.
 		first = 1;
 		last = 9;
-		if (m_games.size() != 0)
-			std::sort(m_games.begin(), m_games.end(), GameLess);
 	}
+}
 
+// (The end of ScanGames, split out.)
+void CGameManager::FinishScan()
+{
 	// The first six games' images now (the rest when drawn).
 	m_nSaveRows = 0;
 	if (m_games.size() != 0)
@@ -723,7 +890,7 @@ void CGameManager::ScanGames()
 				break;
 		}
 		if (m_games[0] != NULL)
-			m_nSaveRows = (int)ceil((float)(UINT)m_games[0]->saves.size() * 0.25f);
+			m_nSaveRows = RowsOf(m_games[0]->saves.size());
 	}
 	if (m_nGame > 0 && m_nGame > (int)m_games.size() - 1)
 		m_nGame = (int)m_games.size() - 1 < 0 ? 0 : (int)m_games.size() - 1;
@@ -760,6 +927,222 @@ void CGameManager::Reload()
 		Sleep(5);
 		CloseHandle(thread);
 	}
+}
+
+// ---- Keeping the list current (not in the original) -----------------------
+
+// One entry's part of a folder's signature (as the file manager's): its
+// name, size, time and attributes, summed so the order doesn't matter.
+static DWORD EntrySignature(const WIN32_FIND_DATAA &data)
+{
+	DWORD hash = 2166136261u;
+	for (const char *p = data.cFileName; *p != 0; p++)
+		hash = (hash ^ (BYTE)*p) * 16777619u;
+	DWORD fields[5] = {data.nFileSizeLow, data.nFileSizeHigh, data.ftLastWriteTime.dwLowDateTime,
+	                   data.ftLastWriteTime.dwHighDateTime, data.dwFileAttributes};
+	for (int i = 0; i < 5; i++)
+		hash = (hash ^ fields[i]) * 16777619u;
+	return hash | 1;
+}
+
+// A folder's entries, and (depth > 1) its folders' too.
+static DWORD FolderSignature(const std::string &folder, int depth)
+{
+	std::string base = folder;
+	StrAddBackslash(base);
+	WIN32_FIND_DATAA found;
+	HANDLE find = FindFirstFileA((base + "*").c_str(), &found);
+	if (find == INVALID_HANDLE_VALUE)
+		return 0;
+	DWORD signature = 0;
+	do
+	{
+		signature += EntrySignature(found);
+		if (depth > 1 && (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && found.cFileName[0] != '.')
+			signature += FolderSignature(base + found.cFileName, depth - 1) * 31u;
+	} while (FindNextFileA(find, &found));
+	FindClose(find);
+	return signature;
+}
+
+// What the list is made from: the hard disk's games and their saves (and
+// downloaded content), which memory units are in and theirs, and the Xbox
+// Live accounts.
+DWORD CGameManager::GamesSignature()
+{
+	DWORD signature = FolderSignature("E:\\UDATA", 2) + FolderSignature("E:\\TDATA", 2) * 7u;
+	SLiveAccount accounts[LIVE_ACCOUNTS_ON_HARD_DISK];
+	memset(accounts, 0, sizeof(accounts));
+	int count = ReadHardDiskLiveAccounts(accounts);
+	for (int i = 0; i < count; i++)
+		signature += (DWORD)(accounts[i].xuid ^ (accounts[i].xuid >> 32)) * 2654435761u + 0x5A5A;
+	for (char slot = 'H'; slot <= 'O'; slot++)
+	{
+		SDriveInfo *drive = GetDriveInfo(slot);
+		if (drive == NULL || !drive->mounted)
+			continue;
+		signature += ((DWORD)slot << 8 | (BYTE)drive->letter) * 2246822519u;
+		std::string root;
+		StrFormat(root, "%c:\\", drive->letter);
+		signature += FolderSignature(root, 2) * 13u;
+		SLiveAccount account;
+		memset(&account, 0, sizeof(account));
+		if (ReadMemoryUnitLiveAccount(drive->port, drive->slot, &account))
+			signature += (DWORD)(account.xuid ^ (account.xuid >> 32)) * 3266489917u;
+	}
+	return signature;
+}
+
+unsigned __stdcall CGameManager::RefreshThread(void *param)
+{
+	CGameManager *self = (CGameManager *)param;
+	DWORD signature = GamesSignature();
+	if (self->m_bRefreshRunForced || signature != self->m_dwListSignature)
+	{
+		std::vector<SGameEntry *> *games = new std::vector<SGameEntry *>;
+		if (games != NULL)
+		{
+			self->ListGames(*games);
+			self->m_dwPendingSignature = signature;
+			self->m_pPendingGames = games;
+		}
+	}
+	self->m_bRefreshDone = TRUE;
+	return 0;
+}
+
+// A refresh as soon as one can start (after a copy, once it's done).
+// m_bRescanAfterCopy stays set until it's in (the test script waits on it).
+void CGameManager::RequestRefresh()
+{
+	m_bRefreshForce = TRUE;
+	m_bRescanAfterCopy = TRUE;
+	m_dwNextRefresh = GetTickCount();
+}
+
+void CGameManager::UpdateRefresh()
+{
+	DWORD now = GetTickCount();
+	if (m_hRefreshThread != NULL)
+	{
+		if (!m_bRefreshDone)
+			return;
+		CloseHandle(m_hRefreshThread);
+		m_hRefreshThread = NULL;
+		m_dwNextRefresh = now + 2000;
+		if (m_pPendingGames == NULL && m_bRefreshRunForced && !m_bRefreshForce)
+			m_bRescanAfterCopy = FALSE;
+	}
+	if (m_pPendingGames != NULL)
+	{
+		// Not while a menu or a question is about the list as it is.
+		if (m_bMessageShown || m_bMenuShown || m_bCopyMenuShown || m_bDeletePending || m_bLiveCopyPending)
+			return;
+		ApplyRefresh();
+		if (m_bRefreshRunForced && !m_bRefreshForce)
+			m_bRescanAfterCopy = FALSE;
+		return;
+	}
+	if (!m_bOpen || (LONG)(now - m_dwNextRefresh) < 0)
+		return;
+	if (g_bFileOperationQueued || g_bFileOperationActive)
+	{
+		m_dwNextRefresh = now + 500;
+		return;
+	}
+	m_bRefreshRunForced = m_bRefreshForce;
+	m_bRefreshForce = FALSE;
+	m_bRefreshDone = FALSE;
+	m_hRefreshThread = (HANDLE)_beginthreadex(NULL, 0xA0000, RefreshThread, this, CREATE_SUSPENDED, NULL);
+	if (m_hRefreshThread == NULL || m_hRefreshThread == INVALID_HANDLE_VALUE)
+	{
+		m_hRefreshThread = NULL;
+		m_dwNextRefresh = now + 2000;
+		return;
+	}
+	SetThreadPriority(m_hRefreshThread, -1);   // (below normal)
+	ResumeThread(m_hRefreshThread);
+}
+
+// The new list in, with the selection where it was: the same game (by its
+// title id and drive; the same drive's accounts), the same save (by its
+// folder) or account (by its id). A game that's gone leaves the selection
+// at its place in the list, not at the top.
+void CGameManager::ApplyRefresh()
+{
+	std::string titleId, savePath;
+	BOOL onUnit = FALSE, accounts = FALSE, inSaves = m_bInSaves;
+	char letter = 0;
+	ULONGLONG xuid = 0;
+	if (m_nGame >= 0 && m_nGame < (int)m_games.size() && m_games[m_nGame] != NULL)
+	{
+		SGameEntry *game = m_games[m_nGame];
+		titleId = game->titleId;
+		onUnit = game->onMemoryUnit;
+		accounts = game->liveAccounts;
+		letter = game->driveLetter;
+		if (m_bInSaves && m_nSave >= 0 && m_nSave < (int)game->saves.size() && game->saves[m_nSave] != NULL)
+		{
+			CGameSaveItem *item = game->saves[m_nSave];
+			savePath = item->m_pszPath;
+			if (item->m_pAccount != NULL)
+				xuid = item->m_pAccount->xuid;
+		}
+	}
+	for (size_t i = 0; i < m_games.size(); i++)
+		delete m_games[i];
+	m_games = *m_pPendingGames;
+	delete m_pPendingGames;
+	m_pPendingGames = NULL;
+	m_dwListSignature = m_dwPendingSignature;
+
+	int found = -1;
+	for (size_t i = 0; i < m_games.size() && found < 0; i++)
+	{
+		SGameEntry *game = m_games[i];
+		if (game != NULL && game->liveAccounts == accounts && game->onMemoryUnit == onUnit &&
+		    game->driveLetter == letter && (accounts || StrCmpNoCase(std::string(game->titleId), titleId.c_str()) == 0))
+			found = (int)i;
+	}
+	m_bInSaves = FALSE;
+	if (found < 0)
+	{
+		if (m_nGame > (int)m_games.size() - 1)
+			m_nGame = (int)m_games.size() - 1;
+		if (m_nGame < 0)
+			m_nGame = 0;
+		m_nSave = 0;
+	}
+	else
+	{
+		m_nGame = found;
+		SGameEntry *game = m_games[found];
+		int save = -1;
+		for (size_t i = 0; inSaves && i < game->saves.size() && save < 0; i++)
+		{
+			CGameSaveItem *item = game->saves[i];
+			if (item == NULL)
+				continue;
+			if (item->m_pAccount != NULL ? item->m_pAccount->xuid == xuid
+			                             : StrCmpNoCase(std::string(item->m_pszPath), savePath.c_str()) == 0)
+				save = (int)i;
+		}
+		if (inSaves && save < 0 && game->saves.size() != 0)
+			save = m_nSave < (int)game->saves.size() ? m_nSave : (int)game->saves.size() - 1;   // (its place)
+		if (save >= 0)
+		{
+			m_bInSaves = TRUE;
+			m_nSave = save;
+		}
+		else
+		{
+			m_nSave = 0;
+		}
+	}
+	SGameEntry *game = m_games.size() != 0 ? m_games[m_nGame] : NULL;
+	m_nSaveRows = game != NULL ? RowsOf(game->saves.size()) : 0;
+	m_nSaveColumn = m_nSave % m_nColumns;
+	m_nSaveRow = m_nSave / m_nColumns;
 }
 
 // (inlined)
@@ -817,75 +1200,122 @@ void CGameManager::OpenCopyMenu(SGameEntry *game)
 	PlaySound(m_pSoundSelect);
 }
 
+// (Not in the original; the MS dashboard's CanCopy.) A save can be copied
+// when its SaveMeta.xbx has a Name and doesn't say NoCopy (other than 0),
+// and its game isn't a "Broken Game".
+static BOOL SaveCanBeCopied(const SGameEntry *game, const CGameSaveItem *save)
+{
+	if (game->broken || save->m_bContent)
+		return FALSE;
+	std::string meta = save->m_pszPath;
+	StrAddBackslash(meta);
+	meta.append("SaveMeta.xbx");
+	meta = ReadMetaFile(meta.c_str());
+	std::string value;
+	if (!MetaFind(meta, "Name", value))
+		return FALSE;
+	if (!MetaFind(meta, "NoCopy", value))
+		return TRUE;
+	return atol(value.c_str()) == 0;
+}
+
+// The game folder's own files a copy brings along, if the destination
+// lacks them (the MS dashboard's).
+static const char *const s_gameFiles[] = {"TitleMeta.xbx", "TitleImage.xbx", "SaveImage.xbx"};
+
 // (inlined) destination 0: the hard disk, 1-8: the memory units H: to O:.
+// (Change, as the MS dashboard's StartSavedGameCopy: the space needed is the
+// save's blocks plus those of the game's files the destination lacks, and
+// only those files are copied. The original wanted a memory unit to have
+// over a megabyte free, compared the save's size in KB with the free
+// bytes, and copied every file of the game's folder.)
 void CGameManager::CopySave(SGameEntry *game, CGameSaveItem *save, int destination)
 {
-	std::string target;
-	BOOL toMemoryUnit = TRUE;
+	if (game->liveAccounts)
+	{
+		CopyLiveAccount(game, save, destination, FALSE);
+		return;
+	}
+	if (!SaveCanBeCopied(game, save))
+	{
+		ShowMessage("This saved game can't be copied.", GetString(STR_INFORMATION), MSGBOX_BUTTONS_OK);
+		return;
+	}
+	std::string gameFolder;   // the game's folder on the destination
+	std::string target;       // the save's folder there
 	SDriveInfo *drive;
 	if (destination == 0)
 	{
-		toMemoryUnit = FALSE;
-		StrFormat(target, "E:\\UDATA\\%s\\", game->titleId);
-		PlaySound(m_pSoundSelect);
 		drive = GetDriveInfo('E');
+		StrFormat(gameFolder, "E:\\UDATA\\%s\\", game->titleId);
 	}
 	else
 	{
-		// A memory unit with at least a megabyte free; the save keeps its
-		// path without the UDATA/TDATA level.
 		drive = GetDriveInfo((char)(destination + 'G'));
-		if (drive == NULL || !drive->mounted || drive->freeBytes <= 0x100000)
+		if (drive == NULL || !drive->mounted)
 		{
 			ShowMessage(GetStringA(STR_MSG_GAMESAVES_NO_DEST), GetString(STR_ERROR), MSGBOX_BUTTONS_OK);
 			return;
 		}
-		StrFormat(target, "%c:\\%s\\", drive->letter, save->m_pszPath + 3);
-		StrReplaceAll(target, "UDATA\\", "");
-		StrReplaceAll(target, "TDATA\\", "");
-		PlaySound(m_pSoundSelect);
+		StrFormat(gameFolder, "%c:\\%s\\", drive->letter, game->titleId);
 	}
-	if (target.size() == 0 || drive == NULL)
+	if (drive == NULL)
 		return;
-	// Quirk: the save's size in KB is compared with the free bytes.
-	if ((double)save->m_fSizeKB > (double)(LONGLONG)drive->freeBytes)
+	PlaySound(m_pSoundSelect);
+	target = gameFolder;
+	target.append(StrFromWide(save->m_szFolder));
+
+	// The blocks needed.
+	DWORD blocks = DirectoryBlocks(save->m_pszPath);
+	if (!DirectoryExists(gameFolder.c_str()))
+		blocks++;
+	for (size_t i = 0; i < sizeof(s_gameFiles) / sizeof(s_gameFiles[0]); i++)
+	{
+		std::string from = std::string(game->path) + s_gameFiles[i];
+		std::string to = gameFolder + s_gameFiles[i];
+		WIN32_FIND_DATAA found;
+		HANDLE find = FindFirstFileA(from.c_str(), &found);
+		if (find == INVALID_HANDLE_VALUE)
+			continue;
+		FindClose(find);
+		if (!FileExists(to.c_str()))
+			blocks += (found.nFileSizeLow + 0x3FFF) / 0x4000;
+	}
+	GetDiskSpace(drive->letter, drive, 1);
+	if ((ULONGLONG)blocks * 0x4000 > drive->freeBytes)
 	{
 		ShowMessage(GetStringA(STR_MSG_GAMESSAVES_BAD_DEST), GetString(STR_ERROR), MSGBOX_BUTTONS_OK);
 		return;
 	}
-	CreateDirectoryTree(target.c_str());
-	// The game folder's own files (TitleMeta.xbx, TitleImage.xbx...) first.
-	std::string pattern;
-	StrFormat(pattern, "%s*", game->path);
-	WIN32_FIND_DATAA found;
-	HANDLE find = FindFirstFileA(pattern.c_str(), &found);
-	if (find != INVALID_HANDLE_VALUE)
+
+	CreateDirectoryTree(gameFolder.c_str());
+	for (size_t i = 0; i < sizeof(s_gameFiles) / sizeof(s_gameFiles[0]); i++)
 	{
-		do
-		{
-			if (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
-				continue;
-			std::string destinationFile;
-			StrFormat(pattern, "%s%s", game->path, found.cFileName);
-			if (toMemoryUnit)
-				StrFormat(destinationFile, "%s:\\%s\\%s", StrLeft(target, 1).c_str(), game->titleId, found.cFileName);
-			else
-				StrFormat(destinationFile, "%s%s", target.c_str(), found.cFileName);
-			CopyFileA(pattern.c_str(), destinationFile.c_str(), TRUE);
-		} while (FindNextFileA(find, &found));
-		CloseHandle(find);
+		std::string from = std::string(game->path) + s_gameFiles[i];
+		std::string to = gameFolder + s_gameFiles[i];
+		if (FileExists(from.c_str()))
+			CopyFileA(from.c_str(), to.c_str(), TRUE);   // (not over the destination's own)
 	}
-	// Then the save's folder (on the hard disk, by its folder name).
-	if (!toMemoryUnit && wcslen(save->m_szFolder) > 0)
-		target.append(StrFromWide(save->m_szFolder));
 	CopyFiles(save->m_pszPath, target.c_str());
+	// The list is read again once it's done (UpdateRefresh).
+	RequestRefresh();
 }
 
 // (inlined)
 void CGameManager::AskDelete(SGameEntry *game)
 {
 	std::string text;
-	if (!m_bInSaves)
+	if (game->liveAccounts)
+	{
+		// (Not in the original.) An account, or the drive's whole row.
+		std::string where = game->onMemoryUnit ? "this memory unit" : "the Xbox hard disk";
+		if (m_bInSaves && m_nSave < (int)game->saves.size())
+			StrFormat(text, "Delete the Xbox Live account %s from %s?",
+			          StrFromWide(game->saves[m_nSave]->m_pszTitle).c_str(), where.c_str());
+		else
+			StrFormat(text, "Delete all %u Xbox Live accounts on %s?", (unsigned)game->saves.size(), where.c_str());
+	}
+	else if (!m_bInSaves)
 	{
 		// Quirk: the save and content counts are never filled in (0).
 		std::string name = StrFromWide(game->name);
@@ -911,7 +1341,198 @@ void CGameManager::AskDelete(SGameEntry *game)
 	PlaySound(m_pSoundSelect);
 }
 
+// ---- Xbox Live accounts (not in the original) --------------------------------
+//
+// As the MS dashboard's memory screen: each drive with Xbox Live accounts
+// has a row of them after its games (LiveAccounts.cpp reads and writes
+// them). An account can be copied to the hard disk, which holds up to 8;
+// the same account there is replaced after a Yes. One account, or the hard
+// disk's whole row, can be deleted.
+//
+// Not to a memory unit, nor deleted from one: writing a unit's account
+// (WriteMemoryUnitLiveAccount) overwrote the unit's first sector with
+// garbage in xemu, which destroyed its file system; until that's
+// understood on a real Xbox, units are only read.
+static const char s_szNoUnitWrite[] =
+    "Xbox Live accounts can't be written to memory units yet: it can damage the memory unit.";
+
+void CGameManager::AddLiveAccountsRow(std::vector<SGameEntry *> &games, BOOL memoryUnit, SDriveInfo *drive)
+{
+	SLiveAccount accounts[LIVE_ACCOUNTS_ON_HARD_DISK];
+	memset(accounts, 0, sizeof(accounts));
+	int count = 0;
+	if (!memoryUnit)
+	{
+		count = ReadHardDiskLiveAccounts(accounts);
+	}
+	else if (drive != NULL && drive->mounted)
+	{
+		count = ReadMemoryUnitLiveAccount(drive->port, drive->slot, &accounts[0]) ? 1 : 0;
+	}
+	if (count <= 0)
+		return;
+	std::string root;
+	StrFormat(root, "%c:\\", memoryUnit ? drive->letter : 'E');
+	SGameEntry *row = new SGameEntry(root.c_str(), L"Xbox Live Accounts", memoryUnit, "");
+	if (row == NULL)
+		return;
+	row->liveAccounts = TRUE;
+	if (memoryUnit)
+	{
+		row->muPort = drive->port;
+		row->muSlot = drive->slot;
+	}
+	for (int i = 0; i < count; i++)
+	{
+		CGameSaveItem *item = new CGameSaveItem(accounts[i]);
+		if (item != NULL)
+			row->saves.push_back(item);
+	}
+	// The MS dashboard's account picture, for the row and each account
+	// (else the default one). (Under the Direct3D lock: this can run on the
+	// refresh thread.)
+	if (g_pDashLiveAccount != NULL)
+	{
+		CD3DLock d3dLock;
+		g_pDashLiveAccount->AddRef();
+		row->image = g_pDashLiveAccount;
+		for (size_t i = 0; i < row->saves.size(); i++)
+		{
+			g_pDashLiveAccount->AddRef();
+			row->saves[i]->m_pImage = g_pDashLiveAccount;
+		}
+	}
+	row->saveCount = (UINT)row->saves.size();
+	swprintf(row->countText, 44, row->saves.size() == 1 ? L"%u Account" : L"%u Accounts", (unsigned)row->saves.size());
+	wcscpy(row->folderName, L"Xbox Live");
+	row->imagesLoaded = TRUE;   // (the default picture)
+	games.push_back(row);
+}
+
+void CGameManager::CopyLiveAccount(SGameEntry *game, CGameSaveItem *item, int destination, BOOL overwrite)
+{
+	if (item == NULL || item->m_pAccount == NULL)
+		return;
+	const SLiveAccount &account = *item->m_pAccount;
+	HRESULT hr;
+	if (destination == 0)
+	{
+		SLiveAccount existing[LIVE_ACCOUNTS_ON_HARD_DISK];
+		memset(existing, 0, sizeof(existing));
+		int count = ReadHardDiskLiveAccounts(existing);
+		BOOL same = FALSE;
+		for (int i = 0; i < count; i++)
+			same |= existing[i].xuid == account.xuid;
+		if (!same && count >= LIVE_ACCOUNTS_ON_HARD_DISK)
+		{
+			ShowMessage("The Xbox hard disk already holds 8 Xbox Live accounts. Delete one before copying another.",
+			            GetString(STR_INFORMATION), MSGBOX_BUTTONS_OK);
+			return;
+		}
+		if (same && !overwrite)
+		{
+			ShowMessage("This Xbox Live account is already on the Xbox hard disk. Replace it?", GetString(STR_CONFIRM),
+			            MSGBOX_BUTTONS_YESNO);
+			if (m_pMessageBox != NULL)
+				m_pMessageBox->SetSelection(1);
+			m_bLiveCopyPending = TRUE;
+			m_nLiveCopyDestination = destination;
+			return;
+		}
+		hr = WriteHardDiskLiveAccount(&account);
+	}
+	else if (!LIVE_ACCOUNTS_ON_UNITS)
+	{
+		ShowMessage(s_szNoUnitWrite, GetString(STR_INFORMATION), MSGBOX_BUTTONS_OK);
+		return;
+	}
+	else
+	{
+		SDriveInfo *drive = GetDriveInfo((char)(destination + 'G'));
+		if (drive == NULL || !drive->mounted)
+		{
+			ShowMessage(GetStringA(STR_MSG_GAMESAVES_NO_DEST), GetString(STR_ERROR), MSGBOX_BUTTONS_OK);
+			return;
+		}
+		SLiveAccount there;
+		memset(&there, 0, sizeof(there));
+		if (!overwrite && ReadMemoryUnitLiveAccount(drive->port, drive->slot, &there))
+		{
+			ShowMessage(there.xuid == account.xuid
+			                ? "This Xbox Live account is already on the memory unit. Replace it?"
+			                : "The memory unit already holds an Xbox Live account, which this one would replace. Go on?",
+			            GetString(STR_CONFIRM), MSGBOX_BUTTONS_YESNO);
+			if (m_pMessageBox != NULL)
+				m_pMessageBox->SetSelection(1);
+			m_bLiveCopyPending = TRUE;
+			m_nLiveCopyDestination = destination;
+			return;
+		}
+		hr = WriteMemoryUnitLiveAccount(drive->letter, &account);
+	}
+	PlaySound(m_pSoundSelect);
+	if (FAILED(hr))
+	{
+		std::string text;
+		StrFormat(text, "The Xbox Live account couldn't be copied (0x%08lx).", (unsigned long)hr);
+		ShowMessage(text.c_str(), GetString(STR_ERROR), MSGBOX_BUTTONS_OK);
+		return;
+	}
+	RequestRefresh();   // (the destination's row)
+}
+
+void CGameManager::DeleteLiveAccounts(SGameEntry *game)
+{
+	if (game->onMemoryUnit && !LIVE_ACCOUNTS_ON_UNITS)
+	{
+		ShowMessage(s_szNoUnitWrite, GetString(STR_INFORMATION), MSGBOX_BUTTONS_OK);
+		return;
+	}
+	HRESULT hr = S_OK;
+	for (size_t i = 0; i < game->saves.size(); i++)
+	{
+		if (m_bInSaves && (int)i != m_nSave)
+			continue;
+		CGameSaveItem *item = game->saves[i];
+		if (item == NULL || item->m_pAccount == NULL)
+			continue;
+		HRESULT result = game->onMemoryUnit ? WriteMemoryUnitLiveAccount(game->driveLetter, NULL)
+		                                 : DeleteHardDiskLiveAccount(item->m_pAccount);
+		if (FAILED(result))
+			hr = result;
+	}
+	PlaySound(m_pSoundSelect);
+	m_bInSaves = FALSE;
+	m_nSave = 0;
+	if (FAILED(hr))
+	{
+		std::string text;
+		StrFormat(text, "The Xbox Live account couldn't be deleted (0x%08lx).", (unsigned long)hr);
+		ShowMessage(text.c_str(), GetString(STR_ERROR), MSGBOX_BUTTONS_OK);
+		return;
+	}
+	RequestRefresh();
+}
+
+BOOL CGameManager::DeleteAndWait(const char *path)
+{
+	g_bOperationFailed = FALSE;
+	DeleteFolder(path);
+	while (g_bFileOperationQueued)
+		Sleep(10);
+	return !g_bOperationFailed;
+}
+
 // (inlined) after a Yes to the delete question.
+// (Change, as the MS dashboard's DeleteThread: a save is its folder; a whole
+// game is its UDATA folder and, on the hard disk, its TDATA folder, and the
+// publisher's shared TDATA folder (the title id's first four digits and
+// ffff) once no other game of that publisher is left. (Its cache partition,
+// which the MS dashboard also clears, isn't: the libraries have no call for
+// it.) The original only deleted the UDATA folder, after an XDeleteSaveGame
+// for each save that always failed (it was given the save's name in
+// quotes), with the game's folder mapped as M:, which is memory unit slot
+// 3B, so that unmounted memory unit 1A.)
 void CGameManager::DeleteSelected()
 {
 	SGameEntry *game = m_games[m_nGame];
@@ -920,25 +1541,39 @@ void CGameManager::DeleteSelected()
 		PlaySound(m_pSoundSelect);
 		return;
 	}
+	if (game->liveAccounts)
+	{
+		DeleteLiveAccounts(game);
+		return;
+	}
 	std::string text;
 	std::string name;
-	SDriveInfo info;
-	memset(&info, 0, sizeof(info));
-	MapFolderToDrive(&info, 'M', game->path);
+	BOOL ok = TRUE;
 	if (!m_bInSaves)
 	{
-		// The whole game: each save the XAPI way (quirk: by its quoted
-		// title, so this fails), then the folder.
 		name = StrFromWide(game->name);
-		if (info.mounted)
+		ok = DeleteAndWait(game->path);
+		if (ok && !game->onMemoryUnit)
 		{
-			for (std::vector<CGameSaveItem *>::iterator it = game->saves.begin(); it != game->saves.end(); ++it)
+			std::string content;
+			StrFormat(content, "E:\\TDATA\\%s", game->titleId);
+			if (DirectoryExists(content.c_str()))
+				DeleteAndWait(content.c_str());
+			// The publisher's shared folder, with its last game.
+			std::string publisher = StrLeft(std::string(game->titleId), 4);
+			BOOL others = FALSE;
+			for (size_t i = 0; i < m_games.size(); i++)
 			{
-				if (*it != NULL)
-					XDeleteSaveGame("M:\\", (*it)->m_pszTitle);
+				SGameEntry *other = m_games[i];
+				if (other != game && !other->onMemoryUnit &&
+				    StrCmpNoCase(StrLeft(std::string(other->titleId), 4), publisher.c_str()) == 0)
+					others = TRUE;
 			}
+			std::string shared;
+			StrFormat(shared, "E:\\TDATA\\%sffff", publisher.c_str());
+			if (!others && publisher.size() == 4 && DirectoryExists(shared.c_str()))
+				DeleteAndWait(shared.c_str());
 		}
-		DeleteFolder(game->path);
 	}
 	else
 	{
@@ -946,15 +1581,10 @@ void CGameManager::DeleteSelected()
 		if (save != NULL)
 		{
 			name = StrFromWide(save->m_pszTitle);
-			if (info.mounted && !save->m_bContent)   // (content isn't a save on M:)
-				XDeleteSaveGame("M:\\", save->m_pszTitle);
-			DeleteFolder(save->m_pszPath);
+			ok = DeleteAndWait(save->m_pszPath);
 		}
 	}
-	while (g_bFileOperationQueued)
-		Sleep(10);
-	MountDrive('M');
-	if (g_bOperationFailed)
+	if (!ok)
 	{
 		StrFormat(text, GetStringA(STR_MSG_GAMESAVES_DELETE_ERROR), name.c_str(), g_dwOperationError);
 		ShowMessage(text.c_str(), GetString(STR_ERROR), MSGBOX_BUTTONS_OK);
@@ -965,29 +1595,23 @@ void CGameManager::DeleteSelected()
 		ShowMessage(text.c_str(), GetString(STR_SUCCESS), MSGBOX_BUTTONS_OK);
 		if (m_bInSaves)
 		{
-			CGameSaveItem *&save = game->saves[m_nSave];
-			if (save->m_pImage != NULL)
-			{
-				save->m_pImage->Release();
-				save->m_pImage = NULL;
-			}
-			if (save != NULL)
-			{
-				delete save;
-				save = NULL;
-			}
-			game->saves.erase(game->saves.begin() + m_nSave);
+			// (Change: the game is read again, so its counts and blocks are
+			// up to date, as the MS dashboard counts them again. The
+			// original only took the save out of the list.)
+			game->LoadSaves();
+			game->imagesLoaded = FALSE;
+			game->LoadImages();
 			if (game->saves.size() == 0)
 			{
 				m_nSave = 0;
 				m_bInSaves = FALSE;
 			}
-			else
+			else if (m_nSave > (int)game->saves.size() - 1)
 			{
-				if (m_nSave >= (int)game->saves.size() - 1)
-					m_nSave = (int)game->saves.size() - 1 < 0 ? 0 : (int)game->saves.size() - 1;
-				game->LoadImages();
+				m_nSave = (int)game->saves.size() - 1;
 			}
+			m_nSaveColumn = m_nSave % m_nColumns;
+			m_nSaveRow = m_nSave / m_nColumns;
 		}
 		else
 		{
@@ -1001,9 +1625,10 @@ void CGameManager::DeleteSelected()
 		}
 		// (Fix: with the last game deleted there's none to read; the
 		// original read past the empty list.)
-		m_nSaveRows = m_games.size() != 0 ? (int)ceil((float)(UINT)m_games[m_nGame]->saves.size() * 0.25f) : 0;
+		m_nSaveRows = m_games.size() != 0 ? RowsOf(m_games[m_nGame]->saves.size()) : 0;
 		if (m_nSaveRow > m_nSaveRows)
 			m_nSaveRow = m_nSaveRows;
+		RequestRefresh();   // (the rest, as the files are now)
 	}
 	PlaySound(m_pSoundSelect);
 }
@@ -1016,6 +1641,8 @@ HRESULT CGameManager::ProcessInput(int *action, SGamepadState **pad)
 		m_bWaitForCopy = TRUE;
 		return S_OK;
 	}
+	// (Not in the original.) The list kept current (after a copy too).
+	UpdateRefresh();
 	if (m_bMessageShown)
 	{
 		m_pMessageBox->ProcessInput(action);
@@ -1025,6 +1652,16 @@ HRESULT CGameManager::ProcessInput(int *action, SGamepadState **pad)
 		if (m_pMessageBox->GetResult() != MSGBOX_YES)
 		{
 			m_bDeletePending = FALSE;
+			m_bLiveCopyPending = FALSE;
+			return S_OK;
+		}
+		if (m_bLiveCopyPending)
+		{
+			// (Not in the original.) Yes to replacing an Xbox Live account.
+			m_bLiveCopyPending = FALSE;
+			SGameEntry *game = m_games[m_nGame];
+			if (game != NULL && m_bInSaves && m_nSave < (int)game->saves.size())
+				CopyLiveAccount(game, game->saves[m_nSave], m_nLiveCopyDestination, TRUE);
 			return S_OK;
 		}
 		if (!m_bDeletePending)
@@ -1151,7 +1788,9 @@ HRESULT CGameManager::ProcessInput(int *action, SGamepadState **pad)
 		PlaySound(m_pSoundBack);
 		break;
 	case INPUT_BLACK:
-		Reload();
+		// (Change: a refresh, without the "Searching" box; the list keeps
+		// itself current anyway. The original scanned again from scratch.)
+		RequestRefresh();
 		PlaySound(m_pSoundSelect);
 		break;
 	case INPUT_LTRIGGER:
@@ -1162,7 +1801,7 @@ HRESULT CGameManager::ProcessInput(int *action, SGamepadState **pad)
 		{
 			// Up a row of saves.
 			m_nSaveRow--;
-			m_nSave = m_nSave - 4 < 0 ? 0 : m_nSave - 4;
+			m_nSave = m_nSave - m_nColumns < 0 ? 0 : m_nSave - m_nColumns;
 			PlaySound(m_pSoundSlot);
 			break;
 		}
@@ -1180,11 +1819,11 @@ HRESULT CGameManager::ProcessInput(int *action, SGamepadState **pad)
 			// Down a row of saves.
 			m_nSaveRow++;
 			SGameEntry *game = m_games[m_nGame];
-			int save = m_nSave + 4;
+			int save = m_nSave + m_nColumns;
 			if (save >= (int)game->saves.size() - 1)
 				save = (int)game->saves.size() - 1;
 			m_nSave = save;
-			m_nSaveColumn = save % 4;
+			m_nSaveColumn = save % m_nColumns;
 			PlaySound(m_pSoundSlot);
 			break;
 		}
@@ -1196,7 +1835,7 @@ HRESULT CGameManager::ProcessInput(int *action, SGamepadState **pad)
 		PlaySound(m_pSoundGame);
 		m_nSaveColumn = 0;
 		m_nSaveRow = 0;
-		m_nSaveRows = (int)ceil((float)(UINT)m_games[m_nGame]->saves.size() * 0.25f);
+		m_nSaveRows = RowsOf(m_games[m_nGame]->saves.size());
 		break;
 	case INPUT_LEFT:
 		if (m_nSave < 1)
@@ -1236,7 +1875,7 @@ HRESULT CGameManager::ProcessInput(int *action, SGamepadState **pad)
 		}
 		else
 		{
-			if (m_nSaveColumn > 2 || m_nSave >= (int)game->saves.size() - 1)
+			if (m_nSaveColumn > m_nColumns - 2 || m_nSave >= (int)game->saves.size() - 1)
 				break;
 			m_nSave++;
 			m_nSaveColumn++;

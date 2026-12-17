@@ -1,0 +1,15 @@
+# The game saves scan with a memory unit
+# (tools/xemu_test.py tests/xemu/gamesaves_mu.txt --mu). Memory unit 1A is
+# the slot H:, which XAPI mounts as F:.
+wait 5000
+format H
+write F:\4d530004\TitleMeta.xbx TitleName=Halo
+write F:\4d530004\0A1B2C3D4E5F\SaveMeta.xbx Name=On the memory unit
+write F:\4d530004\0A1B2C3D4E5F\save.bin saved
+drives
+ls F:
+ls F:d530004
+gamesaves
+savelist
+wait 3000
+end

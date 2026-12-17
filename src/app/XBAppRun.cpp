@@ -44,9 +44,25 @@ DWORD g_dwPointerMoveTime;     // 0x0027216C
 
 // (Not in the original.) Each frame's cost, for the test script's 'perf'. (TestScript.cpp)
 void AddFrameCost(LONGLONG moveTicks, LONGLONG renderTicks, LONGLONG frequency);
+// (Not in the original.) The same with the wait for the GPU, for 'timeline'.
+void AddFrameTimeline(LONGLONG moveTicks, LONGLONG renderTicks, LONGLONG waitTicks, LONGLONG frequency);
 
 static DWORD s_dwFrames;       // 0x00278DCC
 static float s_fLastFPSTime;   // 0x00278DD0
+
+// (Not in the original.) The right stick held at boot: the frame rate and
+// what the frames cost, at the screen's top left (Initialize.cpp sets it,
+// AppRender.cpp draws it), for checking a mode keeps up with the TV (60 a
+// second needs every frame done in 16.7 ms). Once a second: the frames, the
+// longest gap between two, the time from the start of drawing until the
+// GPU was through it (the fence Render inserts before Swap; Xbox only),
+// average and worst, and FrameMove's.
+BOOL g_bShowFrameStats;
+wchar_t g_szFrameStats[96];
+DWORD g_dwFrameFence;
+static float s_fLongestFrame;
+static LONGLONG s_llDrawTicks, s_llDrawWorst, s_llMoveTicks;
+static DWORD s_dwStatFrames;
 
 static void AddThumb(int *total, short value)
 {
@@ -281,7 +297,20 @@ int CXBApplicationEx::Run()
 			s_fLastFPSTime = time;
 			s_dwFrames = 0;
 			swprintf(m_strFrameRate, 20, L"%0.02f fps", (double)m_fFPS);
+			if (g_bShowFrameStats && s_dwStatFrames != 0)
+			{
+				double ms = 1000.0 / (double)frequency.QuadPart;
+				swprintf(g_szFrameStats, 96, L"%.1f fps  longest %.1f  draw %.1f / %.1f  move %.1f ms",
+				         (double)m_fFPS, (double)s_fLongestFrame * 1000.0,
+				         (double)s_llDrawTicks * ms / s_dwStatFrames, (double)s_llDrawWorst * ms,
+				         (double)s_llMoveTicks * ms / s_dwStatFrames);
+			}
+			s_fLongestFrame = 0.0f;
+			s_llDrawTicks = s_llDrawWorst = s_llMoveTicks = 0;
+			s_dwStatFrames = 0;
 		}
+		if (m_fElapsedTime > s_fLongestFrame)
+			s_fLongestFrame = m_fElapsedTime;
 		LARGE_INTEGER workStart, workMid, workEnd;
 		QueryPerformanceCounter(&workStart);
 		FrameMove();
@@ -292,10 +321,34 @@ int CXBApplicationEx::Run()
 		}
 		QueryPerformanceCounter(&workEnd);
 		AddFrameCost(workMid.QuadPart - workStart.QuadPart, workEnd.QuadPart - workMid.QuadPart, frequency.QuadPart);
+		if (g_bShowFrameStats)
+		{
+			LONGLONG draw = workEnd.QuadPart - workMid.QuadPart;
+#if defined(_XBOX) && !defined(UX_WIN32)
+			if (g_dwFrameFence != 0)
+			{
+				m_pd3dDevice->BlockOnFence(g_dwFrameFence);
+				g_dwFrameFence = 0;
+				LARGE_INTEGER drawn;
+				QueryPerformanceCounter(&drawn);
+				draw = drawn.QuadPart - workMid.QuadPart;
+			}
+#endif
+			s_llDrawTicks += draw;
+			if (draw > s_llDrawWorst)
+				s_llDrawWorst = draw;
+			s_llMoveTicks += workMid.QuadPart - workStart.QuadPart;
+			s_dwStatFrames++;
+		}
 		// (Not in the original.) The frame shown before the next input is
 		// read: with vsync the dash could draw a frame ahead of the screen,
 		// so a press showed two refreshes late; now one. (Outside the lock:
 		// the loaders' threads go on meanwhile.)
+		LARGE_INTEGER waitStart, waitEnd;
+		QueryPerformanceCounter(&waitStart);
 		m_pd3dDevice->BlockUntilIdle();
+		QueryPerformanceCounter(&waitEnd);
+		AddFrameTimeline(workMid.QuadPart - workStart.QuadPart, workEnd.QuadPart - workMid.QuadPart,
+		                 waitEnd.QuadPart - waitStart.QuadPart, frequency.QuadPart);
 	}
 }

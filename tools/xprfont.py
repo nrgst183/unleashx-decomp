@@ -395,11 +395,29 @@ def fitted(face, ch, want, size, scale, stroke):
     # (The box at full coverage is a little inside the drawn edge: keep the
     # half texel of fringe on each side.)
     pad = SUPER // 2
+    if want[2] - want[0] <= NARROW:
+        # A narrow glyph (i, l, !, :) is only as tall as it was; its width
+        # is the face's own, centered where the old one was. (Small, the
+        # old ones' strokes were hinted to whole texels, which made the i
+        # 2 texels wide: stretched to that, it came out heavier than the
+        # letters around it, solid to the cell's edges.)
+        per = (got[3] - got[1] + 2.0 * pad) / (th + scale)   # (big pixels to a new texel)
+        center = (got[0] + got[2]) * 0.5 - ((want[0] + want[2]) * 0.5 * scale) * per
+        left = int(round(center))
+        glyph = big.crop((left, got[1] - pad, left + int(round(size[0] * per)), got[3] + pad))
+        glyph = glyph.resize((size[0], th + scale), Image.LANCZOS)
+        out = Image.new('L', size)
+        out.paste(glyph, (0, want[1] * scale - scale // 2))
+        return out
     glyph = big.crop((got[0] - pad, got[1] - pad, got[2] + pad, got[3] + pad))
     glyph = glyph.resize((tw + scale, th + scale), Image.LANCZOS)
     out = Image.new('L', size)
     out.paste(glyph, (want[0] * scale - scale // 2, want[1] * scale - scale // 2))
     return out
+
+
+# Old glyphs this many texels wide or less keep the face's own width.
+NARROW = 2
 
 
 def fit_weight(face, glyphs):

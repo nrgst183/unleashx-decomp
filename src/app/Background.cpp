@@ -224,7 +224,11 @@ HRESULT CUnleashX::RenderBackground()
 		device->SetRenderState(D3DRS_TEXTUREFACTOR, g_colorScheme.AMBIENT_CELLCOLOR);
 		device->SetTextureStageState(1, D3DTSS_COLOROP, D3DTOP_DISABLE);
 		device->SetTextureStageState(1, D3DTSS_ALPHAOP, D3DTOP_DISABLE);
-		device->SetRenderState(D3DRS_ZENABLE, TRUE);
+		// (Change: no depth test. The original tested against the depth
+		// buffer as just cleared, which everything passes, so the picture is
+		// the same; at 1080 lines that was 8 MB of depth read a frame for
+		// nothing. The same for the ring below.)
+		device->SetRenderState(D3DRS_ZENABLE, FALSE);
 		// The skin's cell wall, else the MS dashboard's, else our own.
 		IDirect3DTexture8 *wall = g_skin.m_pCellwall;
 		if (wall == NULL)
@@ -306,7 +310,7 @@ HRESULT CUnleashX::RenderBackground()
 		device->SetTextureStageState(0, D3DTSS_COLORARG2, D3DTA_DIFFUSE);
 		device->SetTextureStageState(0, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
 		device->SetTextureStageState(0, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
-		device->SetRenderState(D3DRS_ZENABLE, TRUE);
+		device->SetRenderState(D3DRS_ZENABLE, FALSE);   // (change: as the globe's)
 		device->SetRenderState(D3DRS_AMBIENT, g_colorScheme.AMBIENT_SKYCOLOR);
 		device->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
 		device->SetRenderState(D3DRS_LIGHTING, FALSE);

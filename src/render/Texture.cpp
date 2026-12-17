@@ -381,7 +381,7 @@ void DrawSavedScreen(IDirect3DTexture8 *texture, DWORD width, DWORD height, floa
 }
 
 // 0x0009F909
-bool LoadXprTexture(const char *path, IDirect3DTexture8 **texture)
+bool LoadXprTexture(const char *path, IDirect3DTexture8 **texture, BOOL colorKey)
 {
 	CD3DLock d3dLock;
 	if (texture == NULL)
@@ -421,10 +421,13 @@ bool LoadXprTexture(const char *path, IDirect3DTexture8 **texture)
 			if (ok)
 			{
 				// (Onto itself, with black as the color key.)
-				IDirect3DSurface8 *level = NULL;
-				(*texture)->GetSurfaceLevel(0, &level);
-				D3DXLoadSurfaceFromSurface(level, NULL, NULL, level, NULL, NULL, D3DX_FILTER_NONE, 0xFF000000);
-				level->Release();
+				if (colorKey)
+				{
+					IDirect3DSurface8 *level = NULL;
+					(*texture)->GetSurfaceLevel(0, &level);
+					D3DXLoadSurfaceFromSurface(level, NULL, NULL, level, NULL, NULL, D3DX_FILTER_NONE, 0xFF000000);
+					level->Release();
+				}
 				CloseHandle(file);
 				return *texture != NULL;
 			}
@@ -437,7 +440,7 @@ bool LoadXprTexture(const char *path, IDirect3DTexture8 **texture)
 }
 
 // 0x000A2371 (path in eax)
-BOOL LoadXprFileTexture(const char *path, IDirect3DTexture8 **texture)
+BOOL LoadXprFileTexture(const char *path, IDirect3DTexture8 **texture, BOOL colorKey)
 {
 	CD3DLock d3dLock;
 	if (texture == NULL)
@@ -458,7 +461,7 @@ BOOL LoadXprFileTexture(const char *path, IDirect3DTexture8 **texture)
 				IDirect3DSurface8 *to = NULL;
 				source->GetSurfaceLevel(0, &from);
 				(*texture)->GetSurfaceLevel(0, &to);
-				D3DXLoadSurfaceFromSurface(to, NULL, NULL, from, NULL, NULL, D3DX_FILTER_NONE, 0xFF000000);
+				D3DXLoadSurfaceFromSurface(to, NULL, NULL, from, NULL, NULL, D3DX_FILTER_NONE, colorKey ? 0xFF000000 : 0);
 				to->Release();
 				from->Release();
 				ok = TRUE;

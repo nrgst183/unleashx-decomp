@@ -93,6 +93,33 @@ HRESULT CXipArchive::GetItem(unsigned index, SXipItem *item)
 	return S_OK;
 }
 
+int CXipArchive::FindItem(const char *name, SXipItem *item)
+{
+	if (m_pNameTable == NULL || m_pNames == NULL || name == NULL)
+		return -1;
+	// (Open reads one record per file.)
+	unsigned count = m_wNameCount < m_wFileCount ? m_wNameCount : m_wFileCount;
+	for (unsigned i = 0; i < count; i++)
+	{
+		DWORD record = m_pNameTable[i];
+		unsigned file = record & 0xFFFF;
+		unsigned offset = record >> 16;
+		if (file >= m_wFileCount || offset >= m_dwNamesSize)
+			continue;
+		const char *candidate = m_pNames + offset;
+		if (strlen(candidate) >= sizeof(item->name) || stricmp(candidate, name) != 0)
+			continue;
+		if (item != NULL)
+		{
+			memset(item, 0, sizeof(*item));
+			item->entry = m_pEntries[file];
+			strcpy(item->name, candidate);
+		}
+		return (int)file;
+	}
+	return -1;
+}
+
 // 0x000BDAC0
 HRESULT CXipArchive::Extract(unsigned index, const char *path)
 {

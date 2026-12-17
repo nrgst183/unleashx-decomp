@@ -1,0 +1,5 @@
+# Frame pacing from the main loop's start, by 250 ms
+# (tools/xemu_test.py tests/xemu/startup.txt --1080i).
+wait 15000
+timeline
+end

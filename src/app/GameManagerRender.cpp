@@ -38,10 +38,10 @@ static float LineHeight(const CXBFont *font)
 	return font->m_fScaleFactorY * font->m_fFontHeight;
 }
 
-// The rows of a game's save grid (1 to 3).
-static int SaveRows(const SGameEntry *game)
+// The rows of a game's save grid (1 to 3), columns to a row.
+static int SaveRows(const SGameEntry *game, int columns)
 {
-	int rows = (int)ceil((float)(UINT)game->saves.size() * 0.25f);
+	int rows = (int)((game->saves.size() + columns - 1) / columns);
 	if (rows > 3)
 		return 3;
 	return rows < 1 ? 1 : rows;
@@ -88,7 +88,9 @@ void CGameManager::DrawHeader(float x, float y)
 
 	if (m_pTitleFont != NULL)
 	{
-		float textX = sx * 120.0f + x;
+		// (Change: on a wide screen, moved by half the width added (Layout),
+		// so it stays where it is in the header.)
+		float textX = sx * 120.0f + x + (m_fWidth - sx * 480.0f) * 0.5f;
 		float textY = sy * 16.0f + y;
 		m_pTitleFont->SetScaleFactors(sx, sy);
 		m_pTitleFont->DrawText(textX, textY, g_colorScheme.CAPTION_TEXTCOLOR, L"Xbox Game Saves", XBFONT_CENTER_Y,
@@ -147,7 +149,7 @@ void CGameManager::DrawSavePanel(float x, float y, int game, DWORD fillColor, DW
 	float left = x - sx * 10.0f;
 	float right = m_fWidth + m_fX;
 	float top = LineHeight(m_pFont) + sy * 12.0f + y;
-	float bottom = (float)(SaveRows(m_games[game]) * 70) * sy + top;
+	float bottom = (float)(SaveRows(m_games[game], m_nColumns) * 70) * sy + top;
 	SScreenVertex v[8];
 	float t = top - 0.5f;
 	float l = left - 0.5f;
@@ -164,6 +166,29 @@ void CGameManager::DrawSavePanel(float x, float y, int game, DWORD fillColor, DW
 
 	if (game != m_nGame)
 		return;
+
+	// (Not in the original.) A scroll bar down the right edge when the
+	// saves need more than the three rows shown: the thumb's height is the
+	// share of the rows shown, its place the first of them (as Render
+	// scrolls the grid), between the arrows.
+	if (m_nSaveRows > 3)
+	{
+		int firstRow = m_nSaveRow > 2 && m_nSaveRow < m_nSaveRows ? m_nSaveRow - 2 : 0;
+		float barX = right - sx * 13.0f;   // (centered under the arrows)
+		float barWidth = sx * 7.0f;
+		float trackTop = top + sy * 18.0f;
+		float trackHeight = (bottom - sy * 20.0f) - trackTop;
+		if (trackHeight > sy * 8.0f)
+		{
+			float thumbHeight = trackHeight * 3.0f / (float)m_nSaveRows;
+			if (thumbHeight < sy * 6.0f)
+				thumbHeight = sy * 6.0f;
+			float thumbTop = trackTop + (trackHeight - thumbHeight) * (float)firstRow / (float)(m_nSaveRows - 3);
+			DrawRect(barX, trackTop, barWidth, trackHeight, 0, 0xFF000000, alpha * 0.35f, 0);
+			DrawRect(barX, thumbTop, barWidth, thumbHeight, 0, g_colorScheme.CAPTION_BACKCOLOR, alpha, 0);
+		}
+	}
+
 	float arrowX = (right - sx * 18.0f) - 0.5f;
 	if (m_nSaveRow > 2)
 	{
@@ -422,15 +447,22 @@ HRESULT CGameManager::Render()
 			{
 				// The saves, four a row; the selected game's grid scrolls
 				// to keep its row in view (three rows at a time).
-				int rows = SaveRows(game);
+				int rows = SaveRows(game, m_nColumns);
 				float gridY = y;
 				float gridX = sx * 100.0f + listX;
+				// (Change: the columns spread over the panel's width, at
+				// least 72 apart as in the original, which a wide screen's
+				// extra columns (Layout) would otherwise leave a gap beside.)
+				float step = ((m_fX + m_fWidth - sx * 24.0f) - gridX) / (float)m_nColumns;
+				if (step < sx * 72.0f)
+					step = sx * 72.0f;
 				int first = 0;
 				int last = 11;
+				last = m_nColumns * 3 - 1;
 				if (index == m_nGame && m_nSaveRow > 2 && m_nSaveRow < m_nSaveRows)
 				{
-					first = m_nSaveRow * 4 - 8;
-					last = m_nSaveRow * 4 + 3;
+					first = (m_nSaveRow - 2) * m_nColumns;
+					last = (m_nSaveRow + 1) * m_nColumns - 1;
 				}
 				int column = 0;
 				int saveIndex = 0;
@@ -455,8 +487,8 @@ HRESULT CGameManager::Render()
 					DrawIcon(gridX, gridY, sx * 64.0f, sy * 64.0f,
 					         save->m_pImage != NULL ? save->m_pImage : m_pDefaultIcon, alpha, selected);
 					column++;
-					gridX = sx * 72.0f + gridX;
-					if (column > 3)
+					gridX = step + gridX;
+					if (column > m_nColumns - 1)
 					{
 						gridX = sx * 100.0f + listX;
 						column = 0;
@@ -472,19 +504,11 @@ HRESULT CGameManager::Render()
 		}
 		DrawInfoPanel(m_fX, infoY);
 
-		// "J Reload Game Saves" at the bottom. (Placed after the width of
-		// "Download Game Saves", whose button was removed.)
-		if (m_pSymbolFont != NULL)
-		{
-			m_pSymbolFont->SetScaleFactors(sx, sy);
-			float hintX = sx * 20.0f + m_fX;
-			float hintY = (m_fY + m_fHeight) - LineHeight(m_pSymbolFont) * 0.5f;
-			float glyphWidth = m_pSymbolFont->GetTextWidth(L"A");
-			hintX = m_pFont->GetTextWidth(L"Download Game Saves") + hintX + glyphWidth;
-			m_pSymbolFont->DrawText(hintX, hintY, 0xFFFFFFFF, L"J", XBFONT_CENTER_Y, 0.0f);
-			m_pFont->DrawText(glyphWidth + hintX, hintY, g_colorScheme.DIALOG_TEXTCOLOR, L"Reload Game Saves",
-			                  XBFONT_CENTER_Y, 0.0f);
-		}
+		// (Change: no "J Reload Game Saves" hint (J: Black in the XboxDings
+		// font): the list keeps itself current (UpdateRefresh), and Black
+		// still refreshes it. The original wrote the hint across the bottom
+		// of the screen, after an empty space as wide as "Download Game
+		// Saves" (that button was removed).)
 
 		if (g_bFileOperationQueued && !g_bFileOperationPaused)
 		{

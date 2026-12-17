@@ -50,6 +50,10 @@ public:
 	// The startup splash (or the previous program's screen) at alpha, full
 	// screen. Inlined in the original.
 	void DrawSplash(float alpha, const D3DDISPLAYMODE &mode);
+	// (Not in the original.) The menu made and drawn once unseen under the
+	// splash (Initialize.cpp); the making of it, FrameMove's too (FrameMove.cpp).
+	void WarmUpMenu();
+	BOOL CreatePendingMenu();
 	// Message box with OK; text is ANSI.
 	void ShowMessage(const char *text, const wchar_t *title, int flags = 0);   // 0x000E2153
 	BOOL CreateTextEditor();                          // 0x000E2853
@@ -174,6 +178,7 @@ public:
 };
 
 extern CUnleashX *g_pApp;                    // 0x00276204
+extern BOOL g_bRenderUnseen;                 // (not in the original) Render draws, not shows (AppRender.cpp)
 extern CXBPackedResource *g_pResource;       // 0x00276200 the app's m_resource (the media pack)
 extern CAudioGUI *g_pAudioGUI;               // 0x00276228 the music player screen (mode 9)
 extern HANDLE g_hNetworkThread;              // 0x0026A630
@@ -250,6 +255,8 @@ extern DWORD g_dwBootTicks[BOOT_STEPS];
 // Opens the file manager (at path, an Xbox folder, unless empty), as the
 // FileManager menu action does. (MenuActions.cpp)
 void OpenFileManagerAt(CUnleashX *app, const char *path);
+// The game saves screen (the SavesManager action; for the test script too).
+void OpenGameSaves(CUnleashX *app);
 // Each frame's cost in counter ticks, for the script's 'perf'. (TestScript.cpp)
 void AddFrameCost(LONGLONG moveTicks, LONGLONG renderTicks, LONGLONG frequency);
 // The skin's loading screen before path starts: its preview video, or the

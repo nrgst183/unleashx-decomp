@@ -71,14 +71,16 @@ BOOL LoadXbeIcon(const char *xbePath, IDirect3DTexture8 **texture);  // 0x0009FA
 // folder). (texture in a register; XbeImage.cpp)
 BOOL SaveTextureToXpr(const char *path, IDirect3DTexture8 *texture);   // 0x000A4225
 // A texture from an .xpr file holding one texture (the MS dashboard's .xbx
-// files), read straight into it.
-bool LoadXprTexture(const char *path, IDirect3DTexture8 **texture);   // 0x0009F909
+// files), read straight into it, then with black as the color key (black
+// turns transparent). (Not in the original: colorKey FALSE leaves it as
+// it is.)
+bool LoadXprTexture(const char *path, IDirect3DTexture8 **texture, BOOL colorKey = TRUE);   // 0x0009F909
 // Whether an XPR's texture data (dataSize bytes, from the file's header) fits
 // the level-0 surface of the texture made for it and locked as locked.
 BOOL XprTextureDataFits(IDirect3DTexture8 *texture, const D3DLOCKED_RECT &locked, DWORD *dataSize);
 // The first texture of an .xpr file, copied with black as the color key.
-// (path in eax)
-BOOL LoadXprFileTexture(const char *path, IDirect3DTexture8 **texture);   // 0x000A2371
+// (Not in the original: colorKey FALSE copies it as it is.) (path in eax)
+BOOL LoadXprFileTexture(const char *path, IDirect3DTexture8 **texture, BOOL colorKey = TRUE);   // 0x000A2371
 
 // A named texture, owned or not. 0x10C bytes.
 struct STextureEntry

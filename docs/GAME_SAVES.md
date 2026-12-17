@@ -1,31 +1,68 @@
 # Game saves manager
 
-The `SavesManager` / `GameManager` menu action (application mode 3,
-refused when UnleashX runs from DVD). It lists the games that have saved
+The `SavesManager` / `GameManager` menu action (application mode 3). It lists the games that have saved
 data, in the style of the MS dashboard's memory screen, and lets you copy
-or delete saves. The code is `CGameManager` in `src/app/GameManager.cpp`
+or delete saves. (Change: it also opens when UnleashX runs from DVD; the
+original refused it there.) The code is `CGameManager` in `src/app/GameManager.cpp`
 (scan, copy, delete, input) and `src/app/GameManagerRender.cpp` (drawing).
 
 ## Scan
 
-Opening the screen, and the Black button, run a scan on a thread. "Searching
-for game saves" (`MSG_GAMESAVES_SEARCH`) shows while it runs.
+Opening the screen the first time runs a scan on a thread. "Searching
+for game saves" (`MSG_GAMESAVES_SEARCH`) shows while it runs. (The original
+scanned the same way on Black.)
 
-1. **Hard disk.** Each folder of `E:\UDATA` that has a `TitleMeta.xbx` is a
-   game. Its name is the `TitleName=` value in that file, which can be
-   UTF-16 with a BOM or plain text (`ReadMetaFile`). The image is
-   `TitleImage.xbx`, at 96x96.
-   - Saves: the game's folder is mapped as `M:` and listed with
-     `XFindFirstSaveGame`. Each save's image is its `saveimage.xbx`, at
+### Keeping current
+
+(Not in the original.) The list keeps itself current, as the file
+manager does its folders. Every 2 seconds while the screen is open (and
+right away when it's opened again), a below-normal thread takes a
+signature of what the list is made from: `E:\UDATA` and `E:\TDATA` two
+levels down (the games, their saves and content), which memory units are
+in and their roots two levels down, and the Xbox Live accounts. When it
+changed (a memory unit went in or out, the file manager or FTP changed a
+save) the thread lists the games again, and the new list is swapped in
+once no menu or question is open, with the selection where it was: the
+same game, the same save or account, found by its title id and drive and
+the save's folder, not its place, so new saves above it don't move it; a
+game or save that's gone leaves the selection at its place. After a copy
+or a delete the list is read again the same way, without the "Searching"
+box; Black does that too. (`CGameManager::UpdateRefresh`.)
+
+1. **Hard disk.** Each folder of `E:\UDATA` is a game. Its name is the
+   `TitleName=` value in its `TitleMeta.xbx`, which can be UTF-16 with a BOM
+   or plain text (`ReadMetaFile`). The image is `TitleImage.xbx`, at 96x96.
+   - (Change, as in the MS dashboard: a folder without a readable
+     `TitleMeta.xbx` is listed as "Broken Game", so it can be deleted; the
+     original left it out. `fffe0000`, the MS dashboard's own data, isn't a
+     game.)
+   - Saves (changed, as the MS dashboard's `ScanSavedGames`): every folder
+     in the game's folder with a name of up to 15 characters, named by the
+     `Name=` value in its `SaveMeta.xbx` (else, or if that's empty, as in
+     a damaged all-zero one, by the folder's name), newest
+     first. The original listed them with `XFindFirstSaveGame` on the game's
+     folder mapped as `M:`. Each save's image is its `saveimage.xbx`, at
      48x48, or the one in its parent folder.
    - Downloaded content: the same folder under `E:\TDATA`, mapped as `T:`
      and listed with `XFindFirstContent`. Each item is its
      `$c\<offering id>` folder there, named by its display name; its image
      is the game's.
-   - The total size comes from `XGetDisplayBlocks` (16 KB blocks).
-   - The hard disk games are sorted by name, case-insensitively.
-2. **Memory units.** `H:` to `O:` are checked the same way for
-   `TitleMeta.xbx`.
+   - Sizes (changed, as the MS dashboard's `GetDirectoryBlocks`): 16 KB
+     blocks, one for each folder and each file rounded up to a block. A
+     game's is its `UDATA` and `TDATA` folders together. The original used
+     `XGetDisplayBlocks` on the folder mapped as a drive, which only works
+     on the hard disk. The KB shown is the blocks times 16.
+   - Each drive's games are sorted by name, case-insensitively. (The
+     original sorted only the hard disk's.)
+2. **Memory units.** The slots `H:` to `O:` (1A to 4B), the same way.
+   (Fix: their saves are listed. The original read each save's name and
+   dropped it, so every game on a memory unit showed "0 Saves".) A unit is
+   read through the drive letter XAPI mounted it as, which isn't the
+   slot's: memory unit 1A is the slot `H:` but the drive `F:`, for one.
+   (Fix: the original listed `H:` to `O:` themselves, where nothing is
+   mounted, and it also unmounted and remounted `M:` around each drive,
+   left over from mapping game folders as `M:`. `M:` is the slot of
+   memory unit 3B; unmounting it while empty unmounted memory unit 1A.)
 
 The first six games' images load right after the scan; the rest load when
 they're drawn. Images go through `CImageManager`
@@ -34,8 +71,11 @@ keyed by path.
 
 ### Quirks
 
-- Games on memory units never get save items. The scan reads each save's
-  `SaveMeta.xbx` name and then drops it, so these games show "0 Saves".
+- (Fixed) The pictures (`TitleImage.xbx`, `SaveImage.xbx`) were loaded with
+  black as the color key, so every black pixel turned transparent and the
+  screen behind showed through what the MS dashboard shows black. They're
+  now loaded as they are (`CImageManager::Load`); the menu's icons and the
+  dashboard wall keep the color key.
 - (Fixed) The original's content items were empty (no title, path or
   size): their constructor built a temporary item and threw it away, so
   moving onto one crashed the screen.
@@ -47,6 +87,14 @@ keyed by path.
 
 ## Screen
 
+- **Wide screens:** (Not in the original, whose layout kept to the 4:3
+  middle.) On a picture wider than 4:3 (16:9, or the Windows build's
+  window) the screen takes the extra width with the same margins: the
+  header, name plates and save panels stretch, the title stays centered
+  in the header, and the save grid gets a column for every 72 units of
+  extra width, up to 8 (6 at 16:9), spread over the panel. Moving through
+  the grid follows the columns; the selection stays on its save when the
+  count changes. (`CGameManager::Layout`, `m_nColumns`.)
 - **Header (top left):** "Xbox Game Saves" and the free space on `E:` (in
   KB under 10 MB).
 - **Game list:** each game has a name plate, a picture and a grid of save
@@ -54,14 +102,17 @@ keyed by path.
   selected game. Each game below it is fainter than the one above, until
   the screen is full.
 - **Grid arrows:** on the selected game's grid, arrows show when there are
-  more rows above or below.
+  more rows above or below. (Not in the original: between them, a scroll
+  bar when the saves take more than the three rows shown; the thumb's
+  height is the share of the rows shown, its place the first of them.)
 - **Info panel (left):** for a game, the name, "n Saves, n Contents", the
   size in KB and blocks, and the folder. For a selected save, its name,
   size, blocks and folder. The last line is "Hard disk" or "Mem Unit".
-- **Button hint (bottom):** "J Reload Game Saves", where J is a
-  button glyph in the XboxDings font (for Black). It sits after an empty space as wide
-  as "Download Game Saves", a feature that was removed. Its code is still
-  in the binary but nothing turns it on.
+- **Button hint:** (Removed: the list keeps itself current.) The original
+  wrote "J Reload Game Saves" (J: Black in the XboxDings font) across the
+  bottom of the screen, after an empty space as wide as "Download Game
+  Saves", a feature that was removed, and the list of games ran over it.
+  The download's code is still in the binary but nothing turns it on.
 - **Selection frame:** the selected picture gets a pulsing frame.
 - **Copy progress:** while a copy runs, a box shows "Copying. Please
   Wait..." and a progress bar (by bytes, or by files when sizes are
@@ -81,7 +132,7 @@ now uses its own axis' scale.
 | Right | Into the grid (first save), then the next save in the row |
 | Left | Previous save; from the first column, back to the game |
 | A / Start | The "Select" menu: Copy (only on a save), Delete |
-| Black | Rescan |
+| Black | Read the list again (it keeps itself current anyway; the original rescanned from scratch) |
 | B / Back | Close |
 
 Sounds: "Game Save Select" when the game changes, "Memory Slot" when the
@@ -98,28 +149,107 @@ As a quirk, "Action Complete" also plays on the first input after a scan.
 With no targets you get `MSG_GAMESAVES_INSERT_MU`. Content can't be copied
 (`MSG_GAMESAVES_CONTENT`).
 
-1. A memory unit needs more than 1 MB free (`MSG_GAMESAVES_NO_DEST`).
-2. Then the save's size is checked against the target's free space
-   (`MSG_GAMESSAVES_BAD_DEST`). Quirk: the size in KB is compared with the
-   free bytes.
-3. The game folder's own files (TitleMeta, TitleImage...) are copied to
-   `<target>:\<title id>\` on a memory unit, or to `E:\UDATA\<title id>\`.
+(Changed, as the MS dashboard's `CanCopy` and `StartSavedGameCopy`:)
+
+1. A save can be copied only when its `SaveMeta.xbx` has a `Name=` and no
+   `NoCopy=` other than 0, and its game isn't a "Broken Game"; otherwise
+   "This saved game can't be copied."
+2. The space needed is the save's blocks, plus the blocks of whichever of
+   the game's `TitleMeta.xbx`, `TitleImage.xbx` and `SaveImage.xbx` the
+   destination lacks, plus one for the game's folder if it's new. Not
+   enough free gives `MSG_GAMESSAVES_BAD_DEST`. (The original wanted a
+   memory unit to have over 1 MB free, `MSG_GAMESAVES_NO_DEST`, and then
+   compared the save's size in KB with the free bytes.)
+3. Those three files are copied to the game's folder there (`<unit>:\<title
+   id>\` on a memory unit, `E:\UDATA\<title id>\` on the hard disk) when it
+   lacks them; the destination's own are kept. (The original copied every
+   file in the game's folder.)
 4. The save folder is copied with the file operations thread.
+5. When it's done, the lists are read again, so the copy shows on its
+   drive. (Not in the original.)
 
 If the copy fails, `MSG_GAMESAVES_COPY_ERROR` shows the file and error code.
+
+(Fix, in the file operations: the space check and the file system lookup
+go by the drive mounted at a letter, so a memory unit at `F:` is found
+when the hard disk's `F:` is enabled but not there. Before, a copy to or
+from memory unit 1A failed then, and a copy whose source couldn't be
+opened never ended, so the screen waited for it for good.)
 
 ## Delete
 
 Delete asks first. For a save, `MSG_GAMESAVES_DELETE_ITEM` shows its name
 and blocks. For a whole game, `MSG_GAMESAVES_DELETE` shows the name,
-blocks and the save and content counts. Quirk: the counts are never filled
-in, so they show 0. "No" is selected by default.
+blocks and the save and content counts. (Fix: the original never filled in
+the counts, so they showed 0.) "No" is selected by default.
 
-With the folder mapped as `M:`, each save is first removed with
-`XDeleteSaveGame` and then its folder is deleted. Quirk: `XDeleteSaveGame`
-is given the save's name in quotes, so that call fails and the folder
-delete does the work. (Content isn't passed to it; its folder is deleted.)
+(Changed, as the MS dashboard's `DeleteThread`:)
+
+- A save, or a piece of content, is its folder.
+- A whole game is its `UDATA` folder and, on the hard disk, its
+  `E:\TDATA\<title id>` folder, and the publisher's shared
+  `E:\TDATA\<first four digits>ffff` folder when no other game of that
+  publisher is left on the hard disk. The MS dashboard also clears the
+  game's cache partition, which isn't done: the libraries have no call for
+  it.
+
+The original only deleted the `UDATA` folder. Before that it mapped the
+game's folder as `M:` (memory unit 3B's slot, which unmounted memory unit
+1A) and called `XDeleteSaveGame` for each save with the save's name in
+quotes, which always failed.
 
 The result is `MSG_GAMESAVES_DELETE_SUCCESS` or `MSG_GAMESAVES_DELETE_ERROR`.
-On success, the save or game is removed from the list. A deleted game is
-never freed.
+On success, a deleted game leaves the list (and is freed; the original
+leaked it); after a save is deleted its game is read again, so its counts
+and blocks are current (the original only took the save out of the list).
+
+## Xbox Live accounts
+
+(Not in the original; as the MS dashboard's memory screen.) After each
+drive's games comes an "Xbox Live Accounts" row when the drive holds any:
+the hard disk up to 8, a memory unit one. Each account is an item; the
+info panel has its gamertag, "Xbox Live account", and "Passcode on" when
+it asks for one. The row and its accounts show the MS dashboard's own
+Xbox Live account picture, `XboxLiveAccount128.xbx` (`XboxLiveAccount64.xbx`
+at 640x480) from `memory_files2.xip` in `C:\xboxdashdata.*`, extracted to
+the data folder with the wall and logo (`LoadDashboardTextures`,
+`src/app/Resources.cpp`); without that archive, the default picture. Its
+names aren't in its files' order, so it's looked up through the archive's
+name table (`CXipArchive::FindItem`), which the original's reader ignores.
+
+- **Copy** (Select, Copy, on an account): to the hard disk, from a memory
+  unit. The same account already there is replaced after a Yes; a ninth
+  is refused ("Delete one before copying another").
+- **Delete**: one account (on it), or the whole row (on the row). Asks
+  first.
+- **Memory units are only read.** Writing an account to a unit (copying
+  one there, or deleting a unit's) is turned off and says so: in xemu it
+  overwrote the unit's first sector with garbage, destroying its file
+  system, and only a real Xbox can tell whether that's xemu or the
+  library. `LIVE_ACCOUNTS_ON_UNITS` in `src/system/LiveAccounts.h` turns it
+  on.
+
+How (`src/system/LiveAccounts.cpp`): the hard disk's accounts are in the
+network configuration sectors, a unit's in its volume metadata, each
+checked with an HMAC. The XDK's Xbox Live library reads and writes them in
+its `users.cpp`, as members of its `CXo` object, which they only use for
+the configuration volume's handle. They're called on a stand-in object
+with that handle (`XNetOpenConfigVolume`), without starting Xbox Live; the
+RXDK build links `libxonline`, and four empty `CXo` functions keep the rest
+of that library out. The library's names are Microsoft C++ ones and the
+dash is built with the other mangling, so they're bound by name with
+clang's assembler labels: the RXDK build only. The Windows and VC7.1
+builds have no accounts.
+
+## Testing
+
+`tools/xemu_test.py --mu` plugs a blank memory unit into controller 1's
+slot A. `tests/xemu/gamesaves.txt` lists the hard disk's games and saves,
+`tests/xemu/gamesaves_mu.txt` a game made on the memory unit, and
+`tests/xemu/gamesaves_copy.txt` copies saves both ways and deletes a save
+and a whole game, `tests/xemu/gamesaves_refresh.txt` makes saves behind the
+screen's back and checks they show up with the selection kept, and `tests/xemu/liveaccounts.txt` makes up Xbox Live
+accounts on the hard disk (on the test's copy of it), lists, copies and
+deletes them. The test commands (`gamesaves`, `savelist`, `saveselect`,
+`savecopy`, `savedelete`, `liveaccounts`, `liveadd`, `livecopy`, `format`,
+`drives`, `ls`) are described in `src/app/TestScript.cpp`.

@@ -1,0 +1,8 @@
+# Frame cost with the game saves screen open, its list checked every 2
+# seconds (tools/xemu_test.py tests/xemu/gamesaves_perf.txt --hd).
+wait 5000
+gamesaves
+savelist
+saveselect hd 534d0001 100
+perf 10000
+end

@@ -119,6 +119,24 @@ void CUnleashX::ChangeResolution(unsigned width, unsigned height)
 }
 #endif
 
+// (FrameMove's, split out for WarmUpMenu.) Makes the menu once
+// MenuLoaderThread has built it and switches to it; FALSE if it isn't built
+// yet or is made already.
+BOOL CUnleashX::CreatePendingMenu()
+{
+	if (m_nMode != 0 || !g_bMenuPending)
+		return FALSE;
+	IDirect3DTexture8 *texture = m_pDashOrb != NULL ? m_pDashOrb : m_pOrb;
+	CXBFont *font = g_skin.m_pMenuFont != NULL ? g_skin.m_pMenuFont : &m_fonts[0];
+	m_menu.Create(&g_defaultMenu, font, &m_fonts[4], &m_menuEvent, !g_skin.m_bShowIcon, g_skin.m_nBorderWidth,
+	              texture, m_pEarthEnvMap);
+	InitOrb();
+	SetMode(MODE_MENU);
+	if (g_dwBootTicks[BOOT_MENU_SHOWN] == 0)
+		g_dwBootTicks[BOOT_MENU_SHOWN] = GetTickCount();
+	return TRUE;
+}
+
 // 0x000EB93B
 HRESULT CUnleashX::FrameMove()
 {
@@ -189,19 +207,10 @@ HRESULT CUnleashX::FrameMove()
 
 	if (m_nMode == 0)
 	{
-		// The menu is ready once MenuLoaderThread has built it.
-		if (g_bMenuPending)
-		{
-			IDirect3DTexture8 *texture = m_pDashOrb != NULL ? m_pDashOrb : m_pOrb;
-			CXBFont *font = g_skin.m_pMenuFont != NULL ? g_skin.m_pMenuFont : &m_fonts[0];
-			m_menu.Create(&g_defaultMenu, font, &m_fonts[4], &m_menuEvent, !g_skin.m_bShowIcon,
-			              g_skin.m_nBorderWidth, texture, m_pEarthEnvMap);
+		// The menu is ready once MenuLoaderThread has built it. (Usually
+		// made already, under the splash: WarmUpMenu, Initialize.cpp.)
+		if (CreatePendingMenu())
 			action = INPUT_NONE;
-			InitOrb();
-			SetMode(MODE_MENU);
-			if (g_dwBootTicks[BOOT_MENU_SHOWN] == 0)
-				g_dwBootTicks[BOOT_MENU_SHOWN] = GetTickCount();
-		}
 	}
 	else
 	{
@@ -323,14 +332,14 @@ HRESULT CUnleashX::FrameMove()
 			if (m_hThread2248 == NULL)
 			{
 				m_hThread2248 = (HANDLE)_beginthreadex(NULL, 0, MusicManagerThread, this, 0, NULL);
+				// (Change: no 40 ms sleep after starting the thread. The
+				// original slept here, on the menu's second frame, which
+				// showed as a hitch as the menu came up; the check above
+				// already keeps a second start from happening.)
 				if (m_hThread2248 == NULL || m_hThread2248 == INVALID_HANDLE_VALUE)
 				{
 					m_hThread2248 = NULL;
 					MusicManagerThread(this);
-				}
-				else
-				{
-					Sleep(40);
 				}
 				s_dwNextMusicCheck = now + 5000;
 			}

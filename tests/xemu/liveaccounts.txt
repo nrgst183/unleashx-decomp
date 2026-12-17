@@ -1,0 +1,24 @@
+# Xbox Live accounts in the game saves screen
+# (tools/xemu_test.py tests/xemu/liveaccounts.txt --mu). The accounts are
+# made up (liveadd), on the test's copy of the hard disk. Memory unit 1A is
+# the slot H:, which XAPI mounts as F:; accounts are only read from units.
+wait 5000
+format H
+liveaccounts
+liveadd TestTagOne
+liveadd TestTagTwo
+liveadd TestTagThree
+liveaccounts
+gamesaves
+savelist
+# Not onto a memory unit (a message instead).
+livecopy hd 0 1
+liveaccounts
+# One account off the hard disk, then the rest of its row.
+savedelete hd live 1
+liveaccounts
+savelist
+savedelete hd live
+liveaccounts
+savelist
+end

@@ -118,7 +118,7 @@ void CFTPManager::LayoutWindow()
 	// (The height and the queue's are scaled by the factor that comes
 	// back in scale.)
 	float scale = 1.0f;
-	ScaleToScreen(&m_fX, &m_fWidth, &m_fY, &scale, TRUE);
+	ScaleToScreenWide(&m_fX, &m_fWidth, &m_fY, &scale);   // (change: a wide picture's whole width)
 	m_fHeight *= scale;
 	m_fQueueHeight *= scale;
 }

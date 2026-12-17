@@ -35,8 +35,11 @@ IDirect3DTexture8 *CImageManager::Load(const char *path, UINT width, UINT height
 	if (StrCmpNoCase(StrRight(std::string(path), 4), ".xbx") == 0)
 	{
 		// An .xbx: an .xpr image, else anything D3DX reads (at the asked
-		// size, then at the file's own).
-		if (!LoadXprTexture(path, &texture) && !LoadXprFileTexture(path, &texture))
+		// size, then at the file's own). (Fix: without the color key. The
+		// original turned every black pixel of a game's or save's picture
+		// transparent, so the screen behind showed through black parts
+		// that the MS dashboard shows black.)
+		if (!LoadXprTexture(path, &texture, FALSE) && !LoadXprFileTexture(path, &texture, FALSE))
 		{
 			if (FAILED(D3DXCreateTextureFromFileExA(g_pd3dDevice, path, width != 0 ? width : D3DX_DEFAULT,
 			                                        height != 0 ? height : D3DX_DEFAULT, 1, 0, (D3DFORMAT)-1, 1,

@@ -17,7 +17,11 @@ static char GetPathFileSystem(const char *path, int *usbDrive)
 	// U: and T: (the title's data) are always the hard disk.
 	if (drive == 'U' || drive == 'T')
 		return 'H';
-	SDriveInfo *info = GetDriveInfo((char)drive);
+	// (Fix: the drive mounted there, as CheckFreeSpace (FileOps.cpp): a
+	// memory unit at the letter XAPI gave it, F: for 1A, wasn't found when
+	// the hard disk's F: was enabled but not there, so nothing on it could
+	// be opened.)
+	SDriveInfo *info = GetMountedDriveInfo((char)drive);
 	if (info == NULL || !info->mounted || !info->hasMedia)
 		return 0;
 	if (path[0] == 'D' || path[0] == 'd')

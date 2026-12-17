@@ -19,11 +19,15 @@ Options:
   --xemu PATH      xemu.exe (default: beside the MCPX ROM in xemu.toml)
   --config PATH    the xemu.toml with your BIOS, MCPX, EEPROM and disk
   --hd             720p: an HDTV AV pack and 480p/720p/widescreen allowed
+  --1080i          as --hd, with 1080i allowed too (the dash picks it over 720p)
+  --mu             a blank, formatted memory unit in controller 1's slot A
+                   (its image is mu.bin in the work folder; fatx.py reads it)
   --timeout SEC    the whole run (300)
   --stall SEC      no progress for this long counts as a hang (40)
   --boot SEC       how long to leave it alone to boot first (25)
   --keep           keep the work folder (disk copy, logs, screenshots)
   --profile SEC    sample where the CPU is for that long, once the menu is up
+  --profile-at SEC when to start sampling, after --boot (8)
 
 Needs RXDK (llvm-nm, llvm-symbolizer and xdvdfs, from %RXDK%, by default
 C:\\ProgramData\\RXDK) and Pillow for screenshots.
@@ -69,15 +73,35 @@ def eeprom_checksum(data):
     return ~(high + low) & 0xFFFFFFFF
 
 
-def eeprom_allow_hd(path):
+def eeprom_allow_hd(path, allow_1080i=False):
     e = bytearray(open(path, 'rb').read())
     if struct.unpack_from('<I', e, 0x60)[0] != eeprom_checksum(e[0x64:0xC0]):
         print('warning: the EEPROM user section checksum is unexpected; HD flags not set')
         return
     flags, = struct.unpack_from('<I', e, 0x94)
-    struct.pack_into('<I', e, 0x94, flags | 0x000B0000)   # 480p, 720p, widescreen
+    flags |= 0x000B0000   # 480p, 720p, widescreen
+    if allow_1080i:
+        flags |= 0x00040000
+    struct.pack_into('<I', e, 0x94, flags)
     struct.pack_into('<I', e, 0x60, eeprom_checksum(e[0x64:0xC0]))
     open(path, 'wb').write(e)
+
+
+def make_memory_unit(path, size=8 * 1024 * 1024):
+    """A blank memory unit image, formatted FATX as the Xbox does it: the
+    superblock (2 KB clusters, the root directory in cluster 1), the FAT
+    (FAT16) and an empty root directory."""
+    cluster = 0x800
+    clusters = size // cluster
+    fat_bytes = (clusters * 2 + 0xFFF) & ~0xFFF
+    image = bytearray(size)
+    image[0:0x1000] = b'\xff' * 0x1000
+    struct.pack_into('<4sIIIH', image, 0, b'FATX', 0x12345678, cluster // 512, 1, 0)
+    struct.pack_into('<HH', image, 0x1000, 0xFFF8, 0xFFFF)   # media; the root directory's one cluster
+    data = 0x1000 + fat_bytes
+    image[data:data + cluster] = b'\xff' * cluster          # an empty directory
+    with open(path, 'wb') as f:
+        f.write(image)
 
 
 def build_disc(work, xbe, script):
@@ -325,11 +349,14 @@ def main():
     ap.add_argument('--xemu')
     ap.add_argument('--config', default=os.path.join(os.environ.get('APPDATA', ''), 'xemu', 'xemu', 'xemu.toml'))
     ap.add_argument('--hd', action='store_true')
+    ap.add_argument('--1080i', dest='hd1080', action='store_true')
+    ap.add_argument('--mu', action='store_true')
     ap.add_argument('--timeout', type=int, default=300)
     ap.add_argument('--stall', type=int, default=40)
     ap.add_argument('--boot', type=int, default=25)
     ap.add_argument('--keep', action='store_true')
     ap.add_argument('--profile', type=int, default=0)
+    ap.add_argument('--profile-at', dest='profile_at', type=float, default=8)
     args = ap.parse_args()
 
     candidates = [args.xbe] if args.xbe else [os.path.join(ROOT, 'build', 'vs-rxdk', 'Release', 'default.xbe'),
@@ -363,8 +390,9 @@ def main():
                           ('eeprom_path', 'eeprom.bin'), ('hdd_path', 'hdd.qcow2')):
             files[key] = os.path.join(work, name)
             shutil.copy(paths[key], files[key])
+        args.hd = args.hd or args.hd1080
         if args.hd:
-            eeprom_allow_hd(files['eeprom_path'])
+            eeprom_allow_hd(files['eeprom_path'], args.hd1080)
         shutil.copy(xemu, os.path.join(work, 'xemu.exe'))
         config = os.path.join(work, 'xemu.toml')
         with open(config, 'w') as f:
@@ -374,6 +402,11 @@ def main():
             for key, value in files.items():
                 f.write("%s = '%s'\n" % (key, value))
             f.write("dvd_path = '%s'\n" % iso)
+            if args.mu:
+                mu = os.path.join(work, 'mu.bin')
+                make_memory_unit(mu)
+                f.write("\n[input.bindings]\nport1_driver = 'usb-xbox-gamepad'\nport1 = 'keyboard'\n\n"
+                        "[input.peripherals.port1]\nperipheral_type_0 = 1\nperipheral_param_0 = '%s'\n" % mu)
 
         si = subprocess.STARTUPINFO()
         si.dwFlags = 1          # STARTF_USESHOWWINDOW
@@ -478,7 +511,7 @@ def profile(dbg, exe, seconds):
 
 def watching(proc, sym, exe, lo, hi, args, work, dbg, start, last_progress, last):
     if args.profile:
-        time.sleep(8)   # (the script's first wait: the menu up and idle)
+        time.sleep(args.profile_at)   # (by default the script's first wait: the menu up and idle)
         args.profile_lines = profile(dbg, exe, args.profile)
     while True:
         if proc.poll() is not None:

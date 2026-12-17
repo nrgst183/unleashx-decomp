@@ -1,0 +1,19 @@
+# The game saves screen keeps itself current: saves made while it's open
+# show up on their own, and the selection stays where it was
+# (tools/xemu_test.py tests/xemu/gamesaves_refresh.txt --mu).
+wait 5000
+format H
+gamesaves
+savelist
+# A save deep in Super Mario War's grid selected.
+saveselect hd 534d0001 100
+savelist
+# A new save there (newest, so it lists first), one for Halo, and a game
+# on the memory unit, all behind the screen's back.
+write E:\UDATA\534d0001\0A0A0A0A0A0A\SaveMeta.xbx Name=Appeared
+write E:\UDATA\4d530004\0B0B0B0B0B0B\SaveMeta.xbx Name=Also appeared
+write F:\4d530064\TitleMeta.xbx TitleName=Halo 2
+write F:\4d530064\0C0C0C0C0C0C\SaveMeta.xbx Name=On the unit
+wait 6000
+savelist
+end
