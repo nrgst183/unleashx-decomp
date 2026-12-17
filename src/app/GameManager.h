@@ -40,7 +40,10 @@ public:
 	// (Not in the original.) An Xbox Live account, in a drive's "Xbox Live
 	// Accounts" row.
 	explicit CGameSaveItem(const SLiveAccount &account);
-	virtual ~CGameSaveItem();                             // 0x0011BF60 (deleting 0x00020C11)
+	// (Not in the original.) A soundtrack (ST.DB), in the hard disk's
+	// "Soundtracks" row.
+	explicit CGameSaveItem(const XSOUNDTRACK_DATA &soundtrack);
+	virtual ~CGameSaveItem();                            // 0x0011BF60 (deleting 0x00020C11)
 
 	// The KB and block texts (from the size the folder takes).
 	void ComputeSize();                                   // 0x0011D34F (this in esi)
@@ -65,6 +68,8 @@ public:
 	int m_unknownD8;                       // +0xD8
 	FILETIME m_ftWrite;                    // (not in the original) the folder's last write, for the order
 	SLiveAccount *m_pAccount;              // (not in the original) an Xbox Live account's (owned), else NULL
+	BOOL m_bSoundtrack;                    // (not in the original) a soundtrack ...
+	DWORD m_dwSoundtrack;                  //   ... its id
 };
 
 // A game with saved data. 0x328 bytes.
@@ -103,6 +108,9 @@ struct SGameEntry
 	// the items are the accounts. The drive: its letter (XAPI's for a
 	// memory unit), port and slot.
 	BOOL liveAccounts;
+	// (Not in the original.) The hard disk's soundtracks, not a game: the
+	// items are the soundtracks.
+	BOOL soundtracks;
 	char driveLetter;
 	DWORD muPort, muSlot;
 };
@@ -159,7 +167,23 @@ public:
 	// Copy, Delete. (Copy only on a save.)
 	void OpenMenu();
 	void OpenCopyMenu(SGameEntry *game);
-	void CopySave(SGameEntry *game, CGameSaveItem *save, int destination);
+	// overwrite: a save of the same folder on the destination may be
+	// replaced; else it asks first.
+	void CopySave(SGameEntry *game, CGameSaveItem *save, int destination, BOOL overwrite = FALSE);
+	// (Not in the original.) Destination 0 (the hard disk) or 1-8 (the
+	// memory units H: to O:): its drive and the game's folder there; FALSE
+	// when it isn't there.
+	static BOOL CopyDestination(const SGameEntry *game, int destination, SDriveInfo **drive, std::string &gameFolder);
+	// (Not in the original.) The blocks copying save there takes: the
+	// save's, the game folder's and game files' the destination lacks, less
+	// those of a save of the same folder it would replace.
+	static DWORD CopyBlocksNeeded(const SGameEntry *game, const CGameSaveItem *save, const std::string &gameFolder);
+	// (Not in the original.) The hard disk's soundtracks row (after its
+	// games), and deleting or renaming them.
+	void AddSoundtracksRow(std::vector<SGameEntry *> &games);
+	void DeleteSoundtracks(SGameEntry *game);
+	void AskRenameSoundtrack(SGameEntry *game);
+	void RenameSelectedSoundtrack(const wchar_t *name);
 	void AskDelete(SGameEntry *game);
 	void DeleteSelected();
 	// (Not in the original.) Waits for the delete on the file operations
@@ -226,6 +250,9 @@ public:
 	BOOL m_bRescanAfterCopy;               // (not in the original) a copy runs; the lists are read again after it
 	BOOL m_bLiveCopyPending;               // (not in the original) the message box asks to overwrite an account
 	int m_nLiveCopyDestination;            //   ... copying to this destination
+	BOOL m_bSaveCopyPending;               // (not in the original) the message box asks to overwrite a save ...
+	int m_nSaveCopyDestination;            //   ... copying to this destination
+	BOOL m_bKeyboardOpen;                  // (not in the original) renaming a soundtrack
 	// (Not in the original.) The refresh (UpdateRefresh).
 	HANDLE m_hRefreshThread;
 	volatile BOOL m_bRefreshDone;

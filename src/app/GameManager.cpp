@@ -11,6 +11,7 @@
 
 #include "../audio/Sound.h"
 #include "../audio/SoundEffects.h"
+#include "../audio/SoundtrackDB.h"
 #include "../common/FileUtil.h"
 #include "../common/StrUtil.h"
 #include "../input/Gamepad.h"
@@ -141,6 +142,8 @@ void CGameSaveItem::Init(const XGAME_FIND_DATA &data, const char *gamePath)
 	swprintf(m_szDate, 20, L"%s %s", date, time);
 	m_ftWrite = data.wfd.ftLastWriteTime;
 	m_pAccount = NULL;
+	m_bSoundtrack = FALSE;
+	m_dwSoundtrack = 0;
 	m_unknownC0 = 0;
 	m_pImage = NULL;
 	m_bImageTried = FALSE;
@@ -210,6 +213,40 @@ CGameSaveItem::CGameSaveItem(const SLiveAccount &account)
 	m_unknownD8 = 0;
 	memset(&m_ftWrite, 0, sizeof(m_ftWrite));
 	m_pAccount = new SLiveAccount(account);
+	m_bSoundtrack = FALSE;
+	m_dwSoundtrack = 0;
+}
+
+CGameSaveItem::CGameSaveItem(const XSOUNDTRACK_DATA &soundtrack)
+{
+	// Its folder, music\<id %04x> (the songs' WMA files).
+	m_pszPath = new char[0x104];
+	memset(m_pszPath, 0, 0x104);
+	sprintf(m_pszPath, "%s%04x", SOUNDTRACK_MUSIC_DIR, soundtrack.uSoundtrackId);
+	m_pszTitle = new wchar_t[0x80];
+	memset(m_pszTitle, 0, 0x80 * sizeof(wchar_t));
+	wchar_t name[33];
+	memset(name, 0, sizeof(name));
+	for (int i = 0; i < 32; i++)
+		name[i] = (wchar_t)soundtrack.szName[i];   // (not always terminated)
+	swprintf(m_pszTitle, 0x80, L"\"%ls\"", name);
+	memset(m_szFolder, 0, sizeof(m_szFolder));
+	wcscpy(m_szFolder, L"Soundtrack");
+	// "n Songs, m:ss" where a save has its date.
+	unsigned seconds = soundtrack.uSoundtrackLength / 1000;
+	memset(m_szDate, 0, sizeof(m_szDate));
+	swprintf(m_szDate, 20, soundtrack.uSongCount == 1 ? L"%u Song, %u:%02u" : L"%u Songs, %u:%02u",
+	         soundtrack.uSongCount, seconds / 60, seconds % 60);
+	memset(&m_ftWrite, 0, sizeof(m_ftWrite));
+	m_pAccount = NULL;
+	m_unknownC0 = 0;
+	m_pImage = NULL;
+	m_bImageTried = TRUE;   // (no picture of its own: the default one)
+	m_bContent = FALSE;
+	m_unknownD8 = 0;
+	m_bSoundtrack = TRUE;
+	m_dwSoundtrack = soundtrack.uSoundtrackId;
+	ComputeSize();
 }
 
 // 0x0011BF60
@@ -300,6 +337,7 @@ SGameEntry::SGameEntry(const char *gamePath, const wchar_t *gameName, BOOL memor
 	onMemoryUnit = memoryUnit;
 	broken = FALSE;
 	liveAccounts = FALSE;
+	soundtracks = FALSE;
 	driveLetter = path[0];
 	muPort = muSlot = 0;
 	// (Not set by the original.)
@@ -523,6 +561,9 @@ CGameManager::CGameManager()
 	m_pSoundDone = NULL;
 	m_bRescanAfterCopy = FALSE;
 	m_bLiveCopyPending = FALSE;
+	m_bSaveCopyPending = FALSE;
+	m_nSaveCopyDestination = 0;
+	m_bKeyboardOpen = FALSE;
 	m_nLiveCopyDestination = 0;
 	m_hRefreshThread = NULL;
 	m_bRefreshDone = FALSE;
@@ -645,6 +686,7 @@ HRESULT CGameManager::Init(CXBFont *font, IDirect3DTexture8 *defaultIcon, IDirec
 		m_menu.Create(font, L"Select", 0.0f, 0.0f, 0.0f, 0.0f, 10);
 		m_menu.AddOption(L"Copy", 0);
 		m_menu.AddOption(L"Delete", 0);
+		m_menu.AddOption(L"Rename", 0);   // (not in the original: a soundtrack)
 		g_fonts.Find("XboxDings", &m_pSymbolFont);
 		m_pTitleFont = m_pSettings->m_pDialogFont;
 		// A world transform: 45 back, tilted a quarter radian.
@@ -861,6 +903,9 @@ void CGameManager::ListGames(std::vector<SGameEntry *> &games)
 			// This drive's games in order of name.
 			if (games.size() - slotStart > 1)
 				std::sort(games.begin() + slotStart, games.end(), GameLess);
+			// (Not in the original.) The hard disk's soundtracks.
+			if (!memoryUnit)
+				AddSoundtracksRow(games);
 			// Then its Xbox Live accounts, as the MS dashboard's row.
 			AddLiveAccountsRow(games, memoryUnit, memoryUnit ? GetDriveInfo((char)(slot + 'G')) : NULL);
 		}
@@ -971,6 +1016,7 @@ static DWORD FolderSignature(const std::string &folder, int depth)
 DWORD CGameManager::GamesSignature()
 {
 	DWORD signature = FolderSignature("E:\\UDATA", 2) + FolderSignature("E:\\TDATA", 2) * 7u;
+	signature += FolderSignature(SOUNDTRACK_MUSIC_DIR, 1) * 17u;   // (ST.DB, the soundtracks)
 	SLiveAccount accounts[LIVE_ACCOUNTS_ON_HARD_DISK];
 	memset(accounts, 0, sizeof(accounts));
 	int count = ReadHardDiskLiveAccounts(accounts);
@@ -1036,7 +1082,8 @@ void CGameManager::UpdateRefresh()
 	if (m_pPendingGames != NULL)
 	{
 		// Not while a menu or a question is about the list as it is.
-		if (m_bMessageShown || m_bMenuShown || m_bCopyMenuShown || m_bDeletePending || m_bLiveCopyPending)
+		if (m_bMessageShown || m_bMenuShown || m_bCopyMenuShown || m_bDeletePending || m_bLiveCopyPending ||
+		    m_bSaveCopyPending || m_bKeyboardOpen)
 			return;
 		ApplyRefresh();
 		if (m_bRefreshRunForced && !m_bRefreshForce)
@@ -1148,8 +1195,12 @@ void CGameManager::ApplyRefresh()
 // (inlined)
 void CGameManager::OpenMenu()
 {
-	// Copy only works on a save.
-	m_menu.SetOptionEnabled(0, m_bInSaves);
+	// Copy only works on a save; Rename (not in the original) on a
+	// soundtrack.
+	SGameEntry *game = m_games.size() != 0 ? m_games[m_nGame] : NULL;
+	BOOL soundtracks = game != NULL && game->soundtracks;
+	m_menu.SetOptionEnabled(0, m_bInSaves && !soundtracks);
+	m_menu.SetOptionEnabled(2, m_bInSaves && soundtracks);
 	m_menu.Show(0);
 	m_bMenuShown = TRUE;
 }
@@ -1163,7 +1214,7 @@ void CGameManager::OpenCopyMenu(SGameEntry *game)
 		if (m_pCopyMenu == NULL)
 			return;
 		m_pCopyMenu->Create(m_pFont, L"Copy To", 0.0f, 0.0f, 0.0f, 0.0f, 10);
-		m_pCopyMenu->AddOption(L"Xbox Hard disk", 0);
+		m_pCopyMenu->AddOption(L"Xbox Hard Disk", 0);
 		m_pCopyMenu->AddOption(L"Memory Unit-1A", 0);
 		m_pCopyMenu->AddOption(L"Memory Unit-1B", 0);
 		m_pCopyMenu->AddOption(L"Memory Unit-2A", 0);
@@ -1180,19 +1231,55 @@ void CGameManager::OpenCopyMenu(SGameEntry *game)
 	m_bMenuShown = TRUE;
 	// The hard disk only from a memory unit; the memory units present,
 	// but not the one the game is on.
-	int destinations = game->onMemoryUnit ? 1 : 0;
-	m_pCopyMenu->SetOptionEnabled(0, game->onMemoryUnit);
-	for (int slot = 1; slot < 9; slot++)
+	// (Change, as the MS dashboard: each destination with its free blocks,
+	// and one the save doesn't fit greyed out.)
+	static const wchar_t *const names[9] = {L"Xbox Hard Disk", L"Memory Unit-1A", L"Memory Unit-1B",
+	                                        L"Memory Unit-2A", L"Memory Unit-2B", L"Memory Unit-3A",
+	                                        L"Memory Unit-3B", L"Memory Unit-4A", L"Memory Unit-4B"};
+	CGameSaveItem *save = m_bInSaves && m_nSave < (int)game->saves.size() ? game->saves[m_nSave] : NULL;
+	int destinations = 0;
+	int present = 0;   // (the drives there, whether the save fits or not)
+	for (int slot = 0; slot < 9; slot++)
 	{
-		SDriveInfo *drive = GetDriveInfo((char)(slot + 'G'));
-		BOOL usable = drive != NULL && drive->mounted && drive->letter != game->path[0];
+		SDriveInfo *drive = NULL;
+		std::string gameFolder;
+		BOOL usable = slot == 0 ? game->onMemoryUnit : TRUE;
+		if (usable)
+			usable = CopyDestination(game, slot, &drive, gameFolder) && drive->letter != game->path[0];
+		std::wstring text = names[slot];
+		if (usable)
+		{
+			GetDiskSpace(drive->letter, drive, 1);
+			ULONGLONG freeBlocks = drive->freeBytes / 0x4000;
+			wchar_t count[48];
+			if (freeBlocks > 50000)
+				wcscpy(count, L" (50,000+ blocks free)");   // (as the MS dashboard)
+			else
+			{
+				wchar_t number[24];
+				FormatIntW(number, (int)freeBlocks);
+				swprintf(count, 48, L" (%ls %ls free)", number, freeBlocks == 1 ? L"block" : L"blocks");
+			}
+			text += count;
+			present++;
+			if (save != NULL && !game->liveAccounts && CopyBlocksNeeded(game, save, gameFolder) > freeBlocks)
+				usable = FALSE;   // (too small)
+		}
+		if (slot < (int)m_pCopyMenu->m_options.size())
+			m_pCopyMenu->m_options[slot].text = text;
 		if (usable)
 			destinations++;
 		m_pCopyMenu->SetOptionEnabled(slot, usable);
 	}
-	if (destinations == 0)
+	m_pCopyMenu->Relayout();   // (the texts' widths)
+	if (present == 0)
 	{
 		ShowMessage(GetStringA(STR_MSG_GAMESAVES_INSERT_MU), GetString(STR_INFORMATION), MSGBOX_BUTTONS_OK);
+		return;
+	}
+	if (destinations == 0)
+	{
+		ShowMessage(GetStringA(STR_MSG_GAMESSAVES_BAD_DEST), GetString(STR_ERROR), MSGBOX_BUTTONS_OK);
 		return;
 	}
 	m_pCopyMenu->Show(0);
@@ -1229,43 +1316,28 @@ static const char *const s_gameFiles[] = {"TitleMeta.xbx", "TitleImage.xbx", "Sa
 // only those files are copied. The original wanted a memory unit to have
 // over a megabyte free, compared the save's size in KB with the free
 // bytes, and copied every file of the game's folder.)
-void CGameManager::CopySave(SGameEntry *game, CGameSaveItem *save, int destination)
+BOOL CGameManager::CopyDestination(const SGameEntry *game, int destination, SDriveInfo **drive,
+                                   std::string &gameFolder)
 {
-	if (game->liveAccounts)
-	{
-		CopyLiveAccount(game, save, destination, FALSE);
-		return;
-	}
-	if (!SaveCanBeCopied(game, save))
-	{
-		ShowMessage("This saved game can't be copied.", GetString(STR_INFORMATION), MSGBOX_BUTTONS_OK);
-		return;
-	}
-	std::string gameFolder;   // the game's folder on the destination
-	std::string target;       // the save's folder there
-	SDriveInfo *drive;
+	*drive = NULL;
 	if (destination == 0)
 	{
-		drive = GetDriveInfo('E');
+		*drive = GetDriveInfo('E');
 		StrFormat(gameFolder, "E:\\UDATA\\%s\\", game->titleId);
 	}
 	else
 	{
-		drive = GetDriveInfo((char)(destination + 'G'));
-		if (drive == NULL || !drive->mounted)
-		{
-			ShowMessage(GetStringA(STR_MSG_GAMESAVES_NO_DEST), GetString(STR_ERROR), MSGBOX_BUTTONS_OK);
-			return;
-		}
-		StrFormat(gameFolder, "%c:\\%s\\", drive->letter, game->titleId);
+		SDriveInfo *unit = GetDriveInfo((char)(destination + 'G'));
+		if (unit == NULL || !unit->mounted)
+			return FALSE;
+		*drive = unit;
+		StrFormat(gameFolder, "%c:\\%s\\", unit->letter, game->titleId);
 	}
-	if (drive == NULL)
-		return;
-	PlaySound(m_pSoundSelect);
-	target = gameFolder;
-	target.append(StrFromWide(save->m_szFolder));
+	return *drive != NULL;
+}
 
-	// The blocks needed.
+DWORD CGameManager::CopyBlocksNeeded(const SGameEntry *game, const CGameSaveItem *save, const std::string &gameFolder)
+{
 	DWORD blocks = DirectoryBlocks(save->m_pszPath);
 	if (!DirectoryExists(gameFolder.c_str()))
 		blocks++;
@@ -1281,10 +1353,69 @@ void CGameManager::CopySave(SGameEntry *game, CGameSaveItem *save, int destinati
 		if (!FileExists(to.c_str()))
 			blocks += (found.nFileSizeLow + 0x3FFF) / 0x4000;
 	}
+	// A save of the same folder there is replaced: its blocks come back.
+	std::string target = gameFolder + StrFromWide(save->m_szFolder);
+	if (DirectoryExists(target.c_str()))
+	{
+		DWORD old = DirectoryBlocks(target.c_str());
+		blocks = blocks > old ? blocks - old : 0;
+	}
+	return blocks;
+}
+
+void CGameManager::CopySave(SGameEntry *game, CGameSaveItem *save, int destination, BOOL overwrite)
+{
+	if (game->liveAccounts)
+	{
+		CopyLiveAccount(game, save, destination, FALSE);
+		return;
+	}
+	if (!SaveCanBeCopied(game, save))
+	{
+		ShowMessage("This saved game can't be copied.", GetString(STR_INFORMATION), MSGBOX_BUTTONS_OK);
+		return;
+	}
+	std::string gameFolder;   // the game's folder on the destination
+	std::string target;       // the save's folder there
+	SDriveInfo *drive;
+	if (!CopyDestination(game, destination, &drive, gameFolder))
+	{
+		if (destination != 0)
+			ShowMessage(GetStringA(STR_MSG_GAMESAVES_NO_DEST), GetString(STR_ERROR), MSGBOX_BUTTONS_OK);
+		return;
+	}
+	PlaySound(m_pSoundSelect);
+	target = gameFolder;
+	target.append(StrFromWide(save->m_szFolder));
+
+	// (Change, as the MS dashboard: a save of the same folder there is
+	// replaced only after a Yes. The original copied over it, mixing the
+	// two saves' files.)
+	if (DirectoryExists(target.c_str()) && !overwrite)
+	{
+		ShowMessage("A saved game of the same name is already there. Replace it?", GetString(STR_CONFIRM),
+		            MSGBOX_BUTTONS_YESNO);
+		if (m_pMessageBox != NULL)
+			m_pMessageBox->SetSelection(1);
+		m_bSaveCopyPending = TRUE;
+		m_nSaveCopyDestination = destination;
+		return;
+	}
+
+	// The blocks needed.
+	DWORD blocks = CopyBlocksNeeded(game, save, gameFolder);
 	GetDiskSpace(drive->letter, drive, 1);
 	if ((ULONGLONG)blocks * 0x4000 > drive->freeBytes)
 	{
 		ShowMessage(GetStringA(STR_MSG_GAMESSAVES_BAD_DEST), GetString(STR_ERROR), MSGBOX_BUTTONS_OK);
+		return;
+	}
+	if (DirectoryExists(target.c_str()) && !DeleteAndWait(target.c_str()))
+	{
+		std::string text;
+		StrFormat(text, GetStringA(STR_MSG_GAMESAVES_DELETE_ERROR), StrFromWide(save->m_pszTitle).c_str(),
+		          g_dwOperationError);
+		ShowMessage(text.c_str(), GetString(STR_ERROR), MSGBOX_BUTTONS_OK);
 		return;
 	}
 
@@ -1411,6 +1542,7 @@ void CGameManager::AddLiveAccountsRow(std::vector<SGameEntry *> &games, BOOL mem
 
 void CGameManager::CopyLiveAccount(SGameEntry *game, CGameSaveItem *item, int destination, BOOL overwrite)
 {
+	(void)game;
 	if (item == NULL || item->m_pAccount == NULL)
 		return;
 	const SLiveAccount &account = *item->m_pAccount;
@@ -1643,6 +1775,19 @@ HRESULT CGameManager::ProcessInput(int *action, SGamepadState **pad)
 	}
 	// (Not in the original.) The list kept current (after a copy too).
 	UpdateRefresh();
+	if (m_bKeyboardOpen)
+	{
+		// (Not in the original.) A soundtrack's new name.
+		g_virtualKeyboard.ProcessInput(action);
+		if (!g_virtualKeyboard.IsDone())
+			return S_OK;
+		m_bKeyboardOpen = FALSE;
+		if (!g_virtualKeyboard.m_bCancelled)
+			RenameSelectedSoundtrack(g_virtualKeyboard.GetText());
+		else
+			PlaySound(m_pSoundBack);
+		return S_OK;
+	}
 	if (m_bMessageShown)
 	{
 		m_pMessageBox->ProcessInput(action);
@@ -1653,6 +1798,16 @@ HRESULT CGameManager::ProcessInput(int *action, SGamepadState **pad)
 		{
 			m_bDeletePending = FALSE;
 			m_bLiveCopyPending = FALSE;
+			m_bSaveCopyPending = FALSE;
+			return S_OK;
+		}
+		if (m_bSaveCopyPending)
+		{
+			// (Not in the original.) Yes to replacing a save.
+			m_bSaveCopyPending = FALSE;
+			SGameEntry *game = m_games[m_nGame];
+			if (game != NULL && m_bInSaves && m_nSave < (int)game->saves.size())
+				CopySave(game, game->saves[m_nSave], m_nSaveCopyDestination, TRUE);
 			return S_OK;
 		}
 		if (m_bLiveCopyPending)
@@ -1734,6 +1889,8 @@ HRESULT CGameManager::ProcessInput(int *action, SGamepadState **pad)
 			OpenCopyMenu(game);
 		else if (choice == 1 && game != NULL)
 			AskDelete(game);
+		else if (choice == 2 && game != NULL)
+			AskRenameSoundtrack(game);
 		return S_OK;
 	}
 	if (m_bDownloadMode && m_bDownloadMenuShown)
