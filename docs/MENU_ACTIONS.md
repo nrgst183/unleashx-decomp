@@ -37,6 +37,7 @@ The loading screen, the `D:` mapping and the launch data are described in
 | `LaunchDVD` | Starts the disc in the drive (`docs/LAUNCHING.md`). |
 | `filemanager` | Opens the file manager, at `Arg1` if given. |
 | `SavesManager`, `GameManager` | Opens the game/saves manager (`docs/GAME_SAVES.md`). Refused when running from DVD. |
+| `XboxLive` | (Not in the original.) Opens the Xbox Live screen (`docs/XBOX_LIVE.md`). |
 | `Settings` | Opens the settings menu. |
 | `Skins`, `Skin` | Opens the skin chooser. |
 | `reboot`, `restart` | Reboots: an SMC reset when UnleashX is the dashboard, otherwise back to the default dashboard. |

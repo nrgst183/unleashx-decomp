@@ -1,0 +1,26 @@
+# The Xbox Live screen: its entries, the launch data each would reboot into
+# the online dashboard with, and coming back from it
+# (tools/xemu_test.py tests/xemu/xboxlive.txt).
+wait 5000
+liveadd LiveTester
+xboxlive
+# The account's friends list, then the entries without an account (after
+# the accounts: the last four).
+livelaunch 0 0d
+livelaunch 0 10
+livelaunch 1
+livelaunch 2
+livelaunch 3
+livelaunch 4
+# Through the menu, as A on its item; the account's menu.
+action XboxLive
+xboxlive
+wait 2500
+press A
+wait 2500
+press B
+# Back from the online dashboard's friends list, signed in as LiveTester:
+# the screen opens on that account.
+livereturn 0d LiveTester
+livereturn 11
+end

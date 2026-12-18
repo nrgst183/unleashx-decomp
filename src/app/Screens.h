@@ -38,6 +38,7 @@ enum AppMode
 	MODE_TEXTEDITOR = 8,
 	MODE_MUSIC = 9,
 	MODE_REBOOT = 10,      // reboot when the message box closes (after an update)
+	MODE_XBOXLIVE = 11,    // (not in the original) the Xbox Live screen (CXboxLive, XboxLive.h)
 };
 
 // Base of the full-screen tools (the text editor, the music player...).

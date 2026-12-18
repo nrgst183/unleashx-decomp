@@ -24,6 +24,7 @@
 #include "../musicplayer/AudioGUI.h"
 #include "SettingsPages.h"
 #include "UnleashX.h"
+#include "XboxLive.h"
 
 // Over the menu: the progress of a running file operation, or the error of
 // a failed one (then the operation is forgotten).
@@ -257,7 +258,7 @@ HRESULT CUnleashX::Render()
 		RenderBackground();
 	g_bFtpActive = FALSE;
 	if (m_nMode == MODE_MENU || m_nMode == MODE_GAMEMANAGER || m_nMode == MODE_SETTINGS || m_nMode == MODE_SKINS ||
-	    m_nMode == MODE_SYSINFO || m_nMode == MODE_MUSIC)
+	    m_nMode == MODE_SYSINFO || m_nMode == MODE_MUSIC || m_nMode == MODE_XBOXLIVE)
 		g_skin.Render();
 
 	if (m_bMessageShown && m_fAppTime >= 1.0f)
@@ -304,6 +305,10 @@ HRESULT CUnleashX::Render()
 		m_menu.Render();
 		g_pAudioGUI->Render();
 		break;
+	case MODE_XBOXLIVE:
+		if (g_pXboxLive != NULL)
+			g_pXboxLive->Render();
+		break;
 	}
 
 	if (m_bScreenSaverActive && m_pScreenSaver != NULL && !g_ftpServer.m_bPaused)
@@ -312,6 +317,8 @@ HRESULT CUnleashX::Render()
 		m_pClockEditor->Render();
 
 pointer:
+	// (Not in the original.) Something new on Xbox Live, for a few seconds.
+	RenderLiveNotice(&m_fonts[4]);
 	// The pointer: shown for 5s after it moved, then fading out by 10s.
 	if (g_bFrameDrawn && !m_bScreenSaverActive && g_bPointerActive)
 	{

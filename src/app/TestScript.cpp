@@ -47,12 +47,26 @@
 //                               a made-up account on the hard disk (with a passcode)
 //   livecopy <hd|mu> <account #> <destination> [yes]
 //                               copy an account; "yes" answers the replace question
+//   xboxlive                    open the Xbox Live screen; its entries
+//   livelaunch <entry #> [page] the launch data for the online dashboard
+//                               (an account's page: 0d friends, 0e voice chat,
+//                               0f messages, 10 account management)
+//   livego <entry #> [page]     reboot into the online dashboard with it
+//   livesignin <entry #> [p1 p2 p3 p4]
+//                               sign that account in (with its passcode's presses:
+//                               1-4 up down left right, 5 X, 6 Y, 9/10 the triggers)
+//   livestatus [ms]             once signing in is over, the session's state
+//   livesignout                 sign out
+//   livefake <entry #>          as if that account had signed in, with made-up
+//                               friends (nothing sent; for screenshots)
 //   dns <host>                  the network settings in use, and host looked up
 //   netconfig                   the Xbox's network settings as stored, and whether
 //                               their HMAC is right
 //   settingspage <n>            the Control Panel open on page n (4: Network)
 //   settingsselect <item type>  that line of the open page selected
 //   settingsvalue <type> <text> that line of the open page set to text
+//   livereturn <reason> [gamertag]
+//                               as if back from the online dashboard
 //   end                         "PASS" in the log, then power off
 //
 // Blank lines and lines starting with '#' are skipped. What happens goes to
@@ -62,6 +76,7 @@
 // this does anything.
 #include "UnleashX.h"
 #include "GameManager.h"
+#include "XboxLive.h"
 #include "Screens.h"
 #include "SettingsPages.h"
 
@@ -664,6 +679,185 @@ int TestScriptFrame()
 			Next();
 			continue;
 		}
+		if (command == "xboxlive")
+		{
+			// xboxlive: open the Xbox Live screen; its entries.
+			OpenXboxLive(g_pApp, NULL);
+			if (g_pXboxLive == NULL)
+			{
+				Fail("no Xbox Live screen");
+				return 0;
+			}
+			for (size_t i = 0; i < g_pXboxLive->m_entries.size(); i++)
+				TestLog("  entry %u: %s (%s)", (unsigned)i, StrFromWide(g_pXboxLive->m_entries[i].text.c_str()).c_str(),
+				        StrFromWide(g_pXboxLive->m_entries[i].detail.c_str()).c_str());
+			Next();
+			continue;
+		}
+		if (command == "livelaunch" || command == "livego")
+		{
+			// livelaunch <entry #> [page]: the launch data that entry (an
+			// account's: page 0x0D-0x10) would reboot into the online
+			// dashboard with; livego reboots with it.
+			unsigned entry = 0, page = 0;
+			sscanf(rest.c_str(), "%u %x", &entry, &page);
+			if (g_pXboxLive == NULL || entry >= g_pXboxLive->m_entries.size())
+			{
+				Fail("no such Xbox Live entry");
+				return 0;
+			}
+			SOnlineDashLaunch launch;
+			g_pXboxLive->Choose((int)entry, page, &launch, FALSE);
+			char gamertag[17];
+			memcpy(gamertag, launch.user.gamertag, 16);
+			gamertag[16] = 0;
+			TestLog("%s %u: reason 0x%02lx, user at 0x%lx (%s), port %lu, passcode flag %lu", command.c_str(), entry,
+			        (unsigned long)launch.reason, (unsigned long)launch.userOffset, gamertag,
+			        (unsigned long)launch.port, (unsigned long)launch.passcodeFlag);
+			if (command == "livego")
+			{
+				TestLog("rebooting into %s", ONLINE_DASH_XBE);
+				SaveState(g_nTestLine + 1);
+				g_pXboxLive->Choose((int)entry, page, &launch, TRUE);
+				return 0;
+			}
+			Next();
+			continue;
+		}
+		if (command == "livereturn")
+		{
+			// livereturn <reason> [gamertag]: as if the online dashboard had
+			// just rebooted back into this one.
+			unsigned reason = 0;
+			char gamertag[17] = "";
+			sscanf(rest.c_str(), "%x %16s", &reason, gamertag);
+			SOnlineDashLaunch *launch = (SOnlineDashLaunch *)g_pSettings->m_launchData;
+			memset(launch, 0, sizeof(*launch));
+			launch->reason = reason;
+			if (gamertag[0] != 0)
+			{
+				launch->userOffset = 0x1C;
+				memcpy(launch->user.gamertag, gamertag, strlen(gamertag));
+			}
+			g_pSettings->m_dwLaunchDataType = LDT_LAUNCH_DASHBOARD;
+			g_pSettings->m_dwLaunchInfoResult = 1;
+			DWORD back = 0;
+			std::string name;
+			if (BackFromOnlineDash(&back, &name))
+			{
+				OpenXboxLive(g_pApp, name.c_str());
+				TestLog("back from the online dashboard (0x%02lx, \"%s\"): entry %d selected", (unsigned long)back,
+				        name.c_str(), g_pXboxLive != NULL ? g_pXboxLive->m_nSelected : -1);
+			}
+			else
+				TestLog("not back from the online dashboard");
+			g_pSettings->m_dwLaunchDataType = 0;
+			Next();
+			continue;
+		}
+		if (command == "livesignin")
+		{
+			// livesignin <entry #> [4 passcode presses, 1-10]: sign that
+			// account in, as its Sign In does.
+			unsigned entry = 0;
+			int presses[4] = {0, 0, 0, 0};
+			int got = sscanf(rest.c_str(), "%u %d %d %d %d", &entry, &presses[0], &presses[1], &presses[2], &presses[3]);
+			if (g_pXboxLive == NULL || entry >= g_pXboxLive->m_entries.size() ||
+			    g_pXboxLive->m_entries[entry].kind != CXboxLive::ENTRY_ACCOUNT)
+			{
+				Fail("no such Xbox Live account entry");
+				return 0;
+			}
+			BYTE passcode[4];
+			for (int i = 0; i < 4; i++)
+				passcode[i] = (BYTE)presses[i];
+			BOOL started = g_liveSession.SignIn(g_pXboxLive->m_entries[entry].account, got >= 5 ? passcode : NULL);
+			TestLog("livesignin %u: %s", entry, started ? "signing in" : StrFromWide(g_liveSession.ResultText().c_str()).c_str());
+			Next();
+			continue;
+		}
+		if (command == "livestatus")
+		{
+			// livestatus [ms]: once signing in is over (or after ms, 30000),
+			// the session's state.
+			static DWORD s_dwSince = 0;
+			int limit = 30000;
+			sscanf(rest.c_str(), "%d", &limit);
+			if (s_dwSince == 0)
+				s_dwSince = GetTickCount();
+			if (g_liveSession.m_state == CLiveSession::SIGNING_IN && (int)(GetTickCount() - s_dwSince) < limit)
+				return 0;
+			s_dwSince = 0;
+			static const char *const states[] = {"signed out", "signing in", "signed in", "failed"};
+			TestLog("live: %s (0x%08lx) %s; %u friends, %d online, %d invites, %d requests%s",
+			        states[g_liveSession.m_state], (unsigned long)g_liveSession.m_hrResult,
+			        g_liveSession.m_state == CLiveSession::FAILED ? StrFromWide(g_liveSession.ResultText().c_str()).c_str() : "",
+			        (unsigned)g_liveSession.m_friends.size(), g_liveSession.m_nFriendsOnline,
+			        g_liveSession.m_nGameInvites, g_liveSession.m_nFriendRequests,
+			        g_liveSession.m_bHasMessage ? ", has a message" : "");
+			if (g_liveSession.m_dwNoticeTime != 0)
+				TestLog("  notice: %s", StrFromWide(g_liveSession.m_strNotice.c_str()).c_str());
+			Next();
+			continue;
+		}
+		if (command == "livesignout")
+		{
+			g_liveSession.SignOut();
+			TestLog("livesignout");
+			Next();
+			continue;
+		}
+		if (command == "livefake")
+		{
+			// livefake <entry #>: as if that account had signed in, with
+			// four made-up friends (playing, inviting, asking, offline), to
+			// see the screens without an Xbox Live service. Nothing is sent.
+			unsigned entry = 0;
+			sscanf(rest.c_str(), "%u", &entry);
+			if (g_pXboxLive == NULL || entry >= g_pXboxLive->m_entries.size())
+			{
+				Fail("no such Xbox Live entry");
+				return 0;
+			}
+			g_liveSession.SignOut();
+			g_liveSession.m_account = g_pXboxLive->m_entries[entry].account;
+			g_liveSession.m_state = CLiveSession::SIGNED_IN;
+			static const struct
+			{
+				const char *tag;
+				DWORD state;
+				DWORD title;
+			} made[] = {
+				{"OnlinePal", LIVE_FRIEND_ONLINE | LIVE_FRIEND_PLAYING | LIVE_FRIEND_JOINABLE, 0x4D530064},
+				{"Inviter", LIVE_FRIEND_ONLINE | LIVE_FRIEND_PLAYING | LIVE_FRIEND_RECEIVED_INVITE, 0x4D530064},
+				{"NewGuy", LIVE_FRIEND_RECEIVED_REQUEST, 0},
+				{"Sleepy", 0, 0},
+			};
+			for (size_t i = 0; i < sizeof(made) / sizeof(made[0]); i++)
+			{
+				SLiveFriend item;
+				memset(&item, 0, sizeof(item));
+				item.xuid = 0x0009000000001000ull + i;
+				strncpy(item.gamertag, made[i].tag, sizeof(item.gamertag) - 1);
+				item.state = made[i].state;
+				item.titleId = made[i].title;
+				g_liveSession.m_friends.push_back(item);
+			}
+			g_liveSession.m_nFriendsOnline = 2;
+			g_liveSession.m_nGameInvites = 1;
+			g_liveSession.m_nFriendRequests = 1;
+			g_liveSession.m_strMotd = L"Welcome back to Xbox Live.";
+			g_liveSession.m_strNotice = L"Game invite from Inviter";
+			g_liveSession.m_nNoticeSound = LIVE_SOUND_INVITE;
+			g_liveSession.m_dwNoticeTime = GetTickCount() | 1;
+			g_liveSession.m_dwChanges++;
+			g_pXboxLive->ListEntries();
+			g_pXboxLive->m_nSelected = 0;
+			TestLog("livefake: %s signed in (made up), %u friends", g_liveSession.m_account.gamertag,
+			        (unsigned)g_liveSession.m_friends.size());
+			Next();
+			continue;
+		}
 		if (command == "dns")
 		{
 			// dns <host>: the network settings in use (the config area's),
@@ -777,6 +971,25 @@ int TestScriptFrame()
 			TestLog("settingsselect %d: \"%s\" = \"%s\"%s", type, StrFromWide(page->m_items[found].m_strLabel.c_str()).c_str(),
 			        StrFromWide(page->m_items[found].m_strValue.c_str()).c_str(),
 			        page->m_items[found].m_bEnabled ? "" : " (disabled)");
+			Next();
+			continue;
+		}
+		if (command == "netv1")
+		{
+			// netv1 <ip> <mask> <gateway> <dns>: the settings applied (not
+			// saved) in the old V1 fields, the only ones RXDK's XNet reads.
+			char ip[32] = "", mask[32] = "", gateway[32] = "", dns[32] = "";
+			sscanf(rest.c_str(), "%31s %31s %31s %31s", ip, mask, gateway, dns);
+			XNetConfigParams config;
+			memset(&config, 0, sizeof(config));
+			XNetLoadConfigParams(&config);
+			config.v1Ip = NetAddressFromText(ip);
+			config.v1Subnet = NetAddressFromText(mask);
+			config.v1Gateway = NetAddressFromText(gateway);
+			config.v1Dns1 = NetAddressFromText(dns);
+			config.v1Dns2 = 0;
+			BOOL applied = ApplyXboxNetConfig(&config);
+			TestLog("netv1 %s %s %s %s: %s", ip, mask, gateway, dns, applied ? "applied" : "not applied");
 			Next();
 			continue;
 		}

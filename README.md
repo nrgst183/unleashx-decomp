@@ -86,9 +86,22 @@ file manager features and a Windows build. See
 * **Network settings, as the MS dashboard's** ([details](docs/SETTINGS.md)):
   * The IP address and the DNS servers each automatic or manual (an Xbox
     Live service's DNS), PPPoE, host name, alternate MAC, and a connection
-    test (cable, IP, DNS).
+    test (cable, IP, DNS, Xbox Live).
   * Saved signed as the MS dashboard's, so it and the games keep them (the
     original's were wiped by it).
+* **Xbox Live, built in** ([details](docs/XBOX_LIVE.md)), as the MS
+  dashboard's Xbox Live area and Live Today (in progress):
+  * Sign an account in (passcode included), and it stays signed in while
+    you use the dash.
+  * See friends online, game invites, friend requests and the message of
+    the day. New ones show as notices over any screen.
+  * Answer friend requests and invites, join friends' games (the disc
+    starts if it's in), remove friends, and add friends by gamertag.
+  * Voice chat, messages, account management, sign-up and account recovery
+    open the MS online dashboard on that page.
+  * RXDK's Xbox Live library is Microsoft's 2002 pre-release version, which
+    a retail service (Insignia) doesn't accept: a retail-compatible client
+    is being written. Don't sign in from this dash on a real Xbox yet.
 * **XBE patching:**
   * **Flicker Filter Patch** in the file manager's menu.
   * **Apply Patch File** applies an XBMC4Gamers patch file.
@@ -253,7 +266,7 @@ How UnleashX works, written from the decompiled code:
 | Look and feel | [Skins](docs/SKIN_FORMAT.md) · [Menus](docs/MENU.md) · [Menu actions](docs/MENU_ACTIONS.md) · [Language strings](docs/LANGUAGE_STRINGS.md) · [Keyboard](docs/KEYBOARD.md) |
 | Settings | [Control Panel and `Config.xml`](docs/SETTINGS.md) · [Main loop](docs/MAINLOOP.md) |
 | Files | [File manager](docs/FILE_MANAGER.md) · [File operations](docs/FILE_OPERATIONS.md) · [Drives](docs/DRIVES.md) · [Text editor](docs/TEXT_EDITOR.md) |
-| Media | [Music](docs/MUSIC.md) · [Video](docs/VIDEO.md) · [Game saves](docs/GAME_SAVES.md) · [Launching games](docs/LAUNCHING.md) |
+| Media | [Music](docs/MUSIC.md) · [Video](docs/VIDEO.md) · [Game saves](docs/GAME_SAVES.md) · [Xbox Live](docs/XBOX_LIVE.md) · [Launching games](docs/LAUNCHING.md) |
 | Network | [FTP server and client](docs/FTP.md) · [Network, newsfeeds, Live Update](docs/NETWORK.md) |
 | This project | [Building](BUILDING.md) · [How the decompilation is done](docs/DECOMPILING.md) · [Third-party code](thirdparty/README.md) |
 

@@ -57,7 +57,7 @@
       <AdditionalOptions>-fcheck-new -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -Wno-unknown-pragmas -Wno-delete-non-virtual-dtor -Wno-microsoft-goto -Wno-microsoft-cast -Wno-missing-braces -Wno-unused-private-field -Wno-writable-strings -Wno-pragma-pack %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
-      <LibraryDependencies>libd3dx8$(D);libxgraphics$(D);libd3d8$(D);libdsound$(D);libxact$(D);libxmv$(D);libxonline$(D);libxnet$(D);libxapi$(D);libcpp$(D);libc$(D);libkernel$(D)</LibraryDependencies>
+      <LibraryDependencies>libd3dx8$(D);libxgraphics$(D);libd3d8$(D);libdsound$(D);libxact$(D);libxmv$(D);libxonline$(D);libxneto$(D);libxapi$(D);libcpp$(D);libc$(D);libkernel$(D)</LibraryDependencies>
       <AdditionalOptions>%(Link.AdditionalOptions) -Wl,--whole-archive -llibcompat$(D) -Wl,--no-whole-archive</AdditionalOptions>
       <GenerateMapFile>$(OutDir)default.map</GenerateMapFile>
     </Link>
@@ -203,6 +203,9 @@
     </ClCompile>
     <ClCompile Include="..\src\app\XboxInfo.cpp">
       <ObjectFileName>$(IntDir)src_app_XboxInfo.obj</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\src\app\XboxLive.cpp">
+      <ObjectFileName>$(IntDir)src_app_XboxLive.obj</ObjectFileName>
     </ClCompile>
     <ClCompile Include="..\src\audio\AudioDevice.cpp">
       <ObjectFileName>$(IntDir)src_audio_AudioDevice.obj</ObjectFileName>
@@ -464,6 +467,9 @@
     </ClCompile>
     <ClCompile Include="..\src\system\LiveAccounts.cpp">
       <ObjectFileName>$(IntDir)src_system_LiveAccounts.obj</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\src\system\LiveSession.cpp">
+      <ObjectFileName>$(IntDir)src_system_LiveSession.obj</ObjectFileName>
     </ClCompile>
     <ClCompile Include="..\src\system\Md5.cpp">
       <ObjectFileName>$(IntDir)src_system_Md5.obj</ObjectFileName>
@@ -1092,6 +1098,7 @@
     <ClInclude Include="..\src\app\SettingsPages.h" />
     <ClInclude Include="..\src\app\UnleashX.h" />
     <ClInclude Include="..\src\app\XBApp.h" />
+    <ClInclude Include="..\src\app\XboxLive.h" />
     <ClInclude Include="..\src\audio\AudioDevice.h" />
     <ClInclude Include="..\src\audio\AudioPlayer.h" />
     <ClInclude Include="..\src\audio\AudioPump.h" />
@@ -1148,6 +1155,7 @@
     <ClInclude Include="..\src\system\FileIO.h" />
     <ClInclude Include="..\src\system\FileOps.h" />
     <ClInclude Include="..\src\system\LiveAccounts.h" />
+    <ClInclude Include="..\src\system\LiveSession.h" />
     <ClInclude Include="..\src\system\Storage.h" />
     <ClInclude Include="..\src\system\SystemControl.h" />
     <ClInclude Include="..\src\system\SystemInfo.h" />

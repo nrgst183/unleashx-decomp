@@ -31,6 +31,7 @@
 #include "FtpEvents.h"
 #include "Screens.h"
 #include "UnleashX.h"
+#include "XboxLive.h"
 
 // XRegisterThreadNotifyRoutine's record (the routine at +8).
 struct SThreadNotification
@@ -900,6 +901,14 @@ HRESULT CUnleashX::Initialize()
 	g_pSettings->m_nDisplayHeight = m_dwScreenHeight;
 
 	WarmUpMenu();
+	// (Not in the original.) Back from the MS online dashboard (when this is
+	// C:\xboxdash.xbe): the Xbox Live screen, on the account it signed in.
+	{
+		DWORD reason = 0;
+		std::string gamertag;
+		if (BackFromOnlineDash(&reason, &gamertag))
+			OpenXboxLive(this, gamertag.c_str());
+	}
 	if (m_pSplash != NULL)
 	{
 		// The rest of the splash fade. (Fix: over at most 8 frames, each

@@ -8,10 +8,8 @@
 // the library) only use the object for the configuration volume's handle,
 // at +0x20, which the library's XOnlineStartup opens with
 // XNetOpenConfigVolume. So they're called here on a stand-in object holding
-// just that handle, without starting Xbox Live (which needs the online
-// network library) at all. The four other CXo functions users.cpp refers to
-// are for paths not used here; empty ones below keep the linker from
-// pulling in the rest of the library.
+// just that handle, without starting Xbox Live. (The rest of the library,
+// for signing in, is LiveSession.cpp's.)
 #include "LiveAccounts.h"
 
 #include <cstring>
@@ -39,34 +37,6 @@ long XO_THISCALL XoGetUserFromMU(SXo *xo, unsigned long port, unsigned long slot
 	__asm__("?_XOnlineGetUserFromMU@CXo@@QAEJKKPAUXONLINE_USER@@@Z");
 long XO_THISCALL XoSetUserInMU(SXo *xo, char drive, void *user)
 	__asm__("?_XOnlineSetUserInMU@CXo@@QAEJDPAUXONLINE_USER@@@Z");
-
-// The four other CXo functions users.cpp refers to, for paths not used here.
-long XO_THISCALL XoTaskClose(SXo *xo, void *task) __asm__("?XOnlineTaskClose@CXo@@QAEJPAUXONLINETASK_HANDLE__@@@Z");
-long XO_THISCALL XoTaskContinue(SXo *xo, void *task)
-	__asm__("?XOnlineTaskContinue@CXo@@QAEJPAUXONLINETASK_HANDLE__@@@Z");
-long XO_THISCALL XoCacheClose(SXo *xo, void *cache) __asm__("?CacheClose@CXo@@IAEJPAX@Z");
-long XO_THISCALL XoCacheLookup(SXo *xo, void *cache, void *context)
-	__asm__("?CacheLookup@CXo@@IAEJPAXPAUXONLC_CONTEXT@@@Z");
-
-long XO_THISCALL XoTaskClose(SXo *, void *)
-{
-	return E_NOTIMPL;
-}
-
-long XO_THISCALL XoTaskContinue(SXo *, void *)
-{
-	return E_NOTIMPL;
-}
-
-long XO_THISCALL XoCacheClose(SXo *, void *)
-{
-	return E_NOTIMPL;
-}
-
-long XO_THISCALL XoCacheLookup(SXo *, void *, void *)
-{
-	return E_NOTIMPL;
-}
 
 extern "C" HANDLE __stdcall XNetOpenConfigVolume();
 extern "C" void __stdcall XNetCloseConfigVolume(HANDLE volume);

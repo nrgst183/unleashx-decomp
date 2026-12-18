@@ -1,0 +1,33 @@
+# The Xbox Live screen through its buttons
+# (tools/xemu_test.py tests/xemu/xboxlive_ui.txt --hd): an account's menu,
+# the passcode box, then (made up with livefake, as no Xbox Live service is
+# reachable here) a signed-in account's status, its friends and a friend's
+# options. Watch the screenshots.
+wait 5000
+liveadd LiveTester
+liveadd Locked 1 2 3 4
+action XboxLive
+wait 1500
+press DOWN
+press A
+wait 2000
+press A
+wait 1000
+press UP
+press DOWN
+wait 2500
+press B
+wait 500
+xboxlive
+livefake 0
+wait 3000
+press A
+wait 3000
+press DOWN
+press A
+wait 2500
+press B
+wait 500
+press B
+wait 1500
+end

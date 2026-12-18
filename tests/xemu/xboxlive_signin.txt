@@ -1,0 +1,21 @@
+# Signing in to Xbox Live inside the dash
+# (tools/xemu_test.py tests/xemu/xboxlive_signin.txt --net --hd). Without an
+# Xbox Live service set up (Insignia's DNS) signing in can't reach one, so
+# this checks the path there and back: Xbox Live starts, the logon task
+# runs and fails cleanly ("Xbox Live isn't found..."), and a wrong passcode
+# is refused before it.
+wait 8000
+liveadd LiveTester
+liveadd Locked 1 2 3 4
+xboxlive
+# The locked account (entry 1) with the wrong passcode, then the other.
+livesignin 1 4 3 2 1
+livestatus
+livesignin 0
+xboxlive
+wait 1500
+livestatus 60000
+wait 2000
+livesignout
+livestatus
+end

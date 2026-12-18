@@ -257,6 +257,12 @@ extern DWORD g_dwBootTicks[BOOT_STEPS];
 void OpenFileManagerAt(CUnleashX *app, const char *path);
 // The game saves screen (the SavesManager action; for the test script too).
 void OpenGameSaves(CUnleashX *app);
+// (Not in the original.) The Xbox Live screen (the XboxLive action), on the
+// account with that gamertag if it's there.
+void OpenXboxLive(CUnleashX *app, const char *gamertag);
+// (Not in the original.) The Control Panel open on its page (0 Auto Launch
+// ... 4 Network ... 9 Display).
+void OpenSettingsPage(CUnleashX *app, int page);
 // Each frame's cost in counter ticks, for the script's 'perf'. (TestScript.cpp)
 void AddFrameCost(LONGLONG moveTicks, LONGLONG renderTicks, LONGLONG frequency);
 // The skin's loading screen before path starts: its preview video, or the

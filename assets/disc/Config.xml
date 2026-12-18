@@ -70,6 +70,7 @@
 		<List Text="System" Sort="Off" Auto="On" >
 			<Item Action="Settings" >Settings</Item>
 			<Item Action="SavesManager">Game Saves Manager</Item>
+			<Item Action="XboxLive">Xbox Live</Item>
 			<List Text="Misc" Sort="Off" Auto="On">
 				<Item Action="FTPStop">Stop FTP</Item>
 				<Item Action="FTPStart">Start FTP</Item>

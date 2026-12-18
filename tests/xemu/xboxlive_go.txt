@@ -1,0 +1,8 @@
+# Rebooting into the MS online dashboard's friends list for a made-up
+# account (tools/xemu_test.py tests/xemu/xboxlive_go.txt --timeout 120): the
+# dashboard doesn't come back, so watch the screen; the run ends as a hang.
+wait 5000
+liveadd LiveTester
+xboxlive
+livego 0 0d
+end

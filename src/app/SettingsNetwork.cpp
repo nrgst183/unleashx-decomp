@@ -19,6 +19,7 @@
 #include "../skin/Skin.h"
 #include "../skin/SkinColors.h"
 #include "../skin/SkinText.h"
+#include "../system/LiveSession.h"
 #include "../system/SystemInfo.h"
 #include "../ui/Language.h"
 #include "../ui/StringIds.h"
@@ -119,7 +120,7 @@ HRESULT CNetworkSetting::Init(CXBFont *font)
 		AddItem(L"Alternate MAC", mac.size() != 0 ? std::wstring(mac.begin(), mac.end()).c_str() : L"None",
 		        ITEM_ALT_MAC, FALSE, net.m_bEnable);
 	}
-	AddItem(L"Test Connection", L"Cable, IP, DNS", ITEM_TEST, FALSE, net.m_bEnable);
+	AddItem(L"Test Connection", L"Cable, IP, DNS, Xbox Live", ITEM_TEST, FALSE, net.m_bEnable);
 
 	AddItem(GetString(STR_FTP_SERVER), L"", ITEM_FTP_HEADER, TRUE, TRUE);
 	AddItem(GetString(STR_ENABLE), ftp.m_bEnable ? L"Yes" : L"No", ITEM_FTP_ENABLE, FALSE, TRUE);
@@ -425,6 +426,7 @@ HRESULT CNetworkSetting::HandleInput(int *action, SGamepadState **pad)
 			*action = INPUT_NONE;
 			m_bTesting = FALSE;
 			StopHostLookup();
+			g_liveSession.StopServiceTest();
 			PlaySound(m_pSoundSelect);
 		}
 		return S_OK;
@@ -878,7 +880,7 @@ BOOL CNetworkSetting::SaveXboxSettings()
 
 // ---- The connection test (not in the original) -----------------------------
 //
-// As the MS online dashboard's network status screen: three lines, each
+// As the MS online dashboard's network status screen: four lines, each
 // tested in turn, the first that fails with what to do about it.
 //   Cable: the link (XNetGetEthernetLinkStatus).
 //   IP Settings: the page's settings saved and applied (XNetConfig), and
@@ -888,10 +890,9 @@ BOOL CNetworkSetting::SaveXboxSettings()
 //     and learns the rest from the logon; looking it up says plainly that
 //     it's the DNS that doesn't know Xbox Live, which is what an Xbox Live
 //     service's DNS servers fix.)
-// (The MS dashboard's last line, the machine logging on to Xbox Live, needs
-// an Xbox Live client this dash doesn't have yet.)
+//   Xbox Live: the machine logs on (no account), as the MS dashboard's test.
 
-static const wchar_t *const s_testLines[] = {L"Cable", L"IP Settings", L"DNS"};
+static const wchar_t *const s_testLines[] = {L"Cable", L"IP Settings", L"DNS", L"Xbox Live"};
 
 void CNetworkSetting::StartTest()
 {
@@ -932,6 +933,10 @@ void CNetworkSetting::UpdateTest()
 		else if (step == TEST_DNS)
 		{
 			StartHostLookup("macs.xbox.com");
+		}
+		else if (step == TEST_LIVE)
+		{
+			g_liveSession.StartServiceTest();
 		}
 	}
 	DWORD elapsed = GetTickCount() - m_dwTestStart;
@@ -989,7 +994,6 @@ void CNetworkSetting::UpdateTest()
 		{
 			result = 1;
 			m_testDetail[step] = L"Xbox Live found";
-			m_strTestHelp = L"Your Xbox's network settings work, and its DNS servers know Xbox Live.";
 		}
 		else if (found < 0 || elapsed > 15000)
 		{
@@ -998,6 +1002,25 @@ void CNetworkSetting::UpdateTest()
 				m_testDetail[step] = L"Xbox Live not found";
 			m_strTestHelp = L"The DNS servers don't know Xbox Live. Set DNS Servers to Manual with an Xbox Live "
 			                L"service's (such as Insignia's), then test again.";
+		}
+		break;
+	}
+	case TEST_LIVE:
+	{
+		HRESULT hr = S_OK;
+		int connected = g_liveSession.PollServiceTest(&hr);
+		if (connected > 0)
+		{
+			result = 1;
+			m_testDetail[step] = L"Connected";
+			m_strTestHelp = L"Your Xbox is connected to Xbox Live.";
+		}
+		else if (connected < 0 || elapsed > 60000)
+		{
+			result = -1;
+			g_liveSession.StopServiceTest();
+			m_testDetail[step] = L"Not connected";
+			m_strTestHelp = g_liveSession.ResultText(connected < 0 ? hr : (HRESULT)0x80151001L);
 		}
 		break;
 	}

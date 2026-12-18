@@ -32,6 +32,7 @@
 #include "../musicplayer/AudioGUI.h"
 #include "SettingsPages.h"
 #include "UnleashX.h"
+#include "XboxLive.h"
 
 // Extra actions FrameMove makes up.
 enum
@@ -147,6 +148,10 @@ HRESULT CUnleashX::FrameMove()
 		ChangeResolution(newWidth, newHeight);
 #endif
 	g_fFrameRate = m_fFPS;
+	// (Not in the original.) The Xbox Live sign-in, if there is one: its
+	// connection and friends list kept going whatever the screen.
+	if (!g_bLaunching)
+		g_liveSession.Update();
 	DWORD now = 0;
 	now = GetTickCount();
 	int action = g_gamepadInput.GetAction();
@@ -665,6 +670,19 @@ HRESULT CUnleashX::FrameMove()
 				SetMode(MODE_MENU);
 			}
 		}
+		break;
+
+	case MODE_XBOXLIVE:
+		// (Not in the original.)
+		if (g_pXboxLive == NULL)
+		{
+			SetMode(MODE_MENU);
+			break;
+		}
+		g_pXboxLive->ProcessInput(&action, (SGamepadState **)&g_gamepadInput);
+		// (Unless it opened another screen, the Network page.)
+		if (!g_pXboxLive->IsOpen() && m_nMode == MODE_XBOXLIVE)
+			SetMode(MODE_MENU);
 		break;
 
 	case MODE_MUSIC:

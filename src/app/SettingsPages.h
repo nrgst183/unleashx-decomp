@@ -348,10 +348,10 @@ public:
 	BOOL SaveXboxSettings();
 	// The connection test (as the MS online dashboard's network status):
 	// the cable, the IP settings applied, DNS (Xbox Live's sign-in server
-	// found). One step a frame.
+	// found), Xbox Live (the machine logs on). One step a frame.
 	void StartTest();
 	void UpdateTest();
-	enum { TEST_CABLE, TEST_IP, TEST_DNS, TEST_STEPS };
+	enum { TEST_CABLE, TEST_IP, TEST_DNS, TEST_LIVE, TEST_STEPS };
 	enum { TEST_NOT_RUN, TEST_RUNNING, TEST_PASSED, TEST_FAILED };
 
 	XNetConfigParams m_config;          // the Xbox's settings when the page opened

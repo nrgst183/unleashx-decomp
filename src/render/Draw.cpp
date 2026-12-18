@@ -12,6 +12,7 @@
 #include "D3D.h"
 #include "Fonts.h"
 #include "Texture.h"
+#include "../system/LiveSession.h"
 
 
 static DWORD FloatBits(float value)
@@ -621,6 +622,9 @@ D3DPRESENT_PARAMETERS *PacedPresentParameters(const D3DPRESENT_PARAMETERS *param
 void QuiesceForLaunch()
 {
 	StopSkinSensors();
+	// (Not in the original.) Signed out of Xbox Live, as the MS dashboard
+	// closes its logon before it launches anything.
+	g_liveSession.SignOut();
 	if (g_pd3dDevice == NULL)
 		return;
 	CD3DLock d3dLock;   // (no loader thread queues more meanwhile)

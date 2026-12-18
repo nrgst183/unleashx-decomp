@@ -177,10 +177,8 @@ hand. Either way it saves with the signature.
 
 ### Test Connection
 
-The test runs the first three lines of the MS online dashboard's network
-status, one at a time. The first failure says what to do. (The fourth, the
-machine signing in to Xbox Live, needs an Xbox Live client this dash
-doesn't have yet.)
+The test runs the four lines of the MS online dashboard's network status,
+one at a time. The first failure says what to do.
 
 * **Cable:** the link.
 * **IP Settings:** the page's settings are saved and applied, then
@@ -189,6 +187,10 @@ doesn't have yet.)
   the Xbox's DNS servers. If it isn't found, the fix is an Xbox Live
   service's DNS servers. The MS dashboard learns this from the sign-in
   instead.
+* **Xbox Live:** the machine logs on without an account, as the MS
+  dashboard's test does (`CLiveSession::StartServiceTest`). (With RXDK's
+  2002 Xbox Live library this can't reach a retail service such as
+  Insignia: see [Xbox Live](XBOX_LIVE.md).)
 
 B cancels the test; A or B closes it when it's done. The page stays
 changed, so leaving it still offers to save the rest.

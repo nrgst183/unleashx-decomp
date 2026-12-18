@@ -26,6 +26,8 @@
 #include "../ui/StringIds.h"
 #include "../filemgr/FileManager.h"
 #include "../xml/XmlDocument.h"
+#include "../input/Gamepad.h"
+#include "XboxLive.h"
 
 BYTE g_bLaunching;                        // 0x00276236
 BYTE g_bShuttingDown;                     // 0x00276235
@@ -490,6 +492,42 @@ void OpenGameSaves(CUnleashX *app)
 	}
 }
 
+void OpenSettingsPage(CUnleashX *app, int page)
+{
+	if (app->m_pSettingsMenu == NULL)
+	{
+		app->m_pSettingsMenu = new CSettingsMenu;
+		if (app->m_pSettingsMenu != NULL)
+			app->m_pSettingsMenu->Init(&app->m_fonts[4]);
+	}
+	if (app->m_pSettingsMenu == NULL)
+		return;
+	app->m_pSettingsMenu->Show();
+	app->SetMode(MODE_SETTINGS);
+	// (As A on the page's icon.)
+	app->m_pSettingsMenu->m_nSelected = page;
+	int press = INPUT_A;
+	app->m_pSettingsMenu->HandleInput(&press, NULL);
+}
+
+void OpenXboxLive(CUnleashX *app, const char *gamertag)
+{
+	if (g_pXboxLive == NULL)
+	{
+		g_pXboxLive = new CXboxLive;
+		if (g_pXboxLive != NULL && !g_pXboxLive->Init(&app->m_fonts[4]))
+		{
+			delete g_pXboxLive;
+			g_pXboxLive = NULL;
+		}
+	}
+	if (g_pXboxLive != NULL)
+	{
+		g_pXboxLive->Show(gamertag != NULL ? gamertag : "");
+		app->SetMode(MODE_XBOXLIVE);
+	}
+}
+
 // (Split out of OpenFileManager for the test script.)
 void OpenFileManagerAt(CUnleashX *app, const char *path)
 {
@@ -569,6 +607,12 @@ BOOL CUnleashX::CMenuEvent::OnItemSelected(CXmlElement *item)
 		// available when in DVD mode"), though the screen only works on the
 		// hard disk's and the memory units' folders.)
 		OpenGameSaves(app);
+		return TRUE;
+	}
+	if (StrCmpNoCase(cmd, "XboxLive") == 0)
+	{
+		// (Not in the original.) The MS dashboard's Xbox Live area.
+		OpenXboxLive(app, NULL);
 		return TRUE;
 	}
 	if (StrCmpNoCase(cmd, "Settings") == 0)

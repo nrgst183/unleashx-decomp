@@ -903,6 +903,7 @@ void BuildDefaultMenu()
 	{
 		AddChildElement(list, "Item", "Settings", "Action=\"Settings\"");
 		AddChildElement(list, "Item", "Game Saves Manager", "Action=\"SavesManager\"");
+		AddChildElement(list, "Item", "Xbox Live", "Action=\"XboxLive\"");   // (not in the original)
 		AddChildElement(list, "Item", "Clock Settings", "Action=\"SetClock\"");
 		AddChildElement(list, "Item", "Skins", "Action=\"Skins\"");
 		AddChildElement(list, "Item", "Copy DVD", "Action=\"CopyDVD\"");

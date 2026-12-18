@@ -271,8 +271,8 @@ checked with an HMAC. The XDK's Xbox Live library reads and writes them in
 its `users.cpp`, as members of its `CXo` object, which they only use for
 the configuration volume's handle. They're called on a stand-in object
 with that handle (`XNetOpenConfigVolume`), without starting Xbox Live; the
-RXDK build links `libxonline`, and four empty `CXo` functions keep the rest
-of that library out. The library's names are Microsoft C++ ones and the
+RXDK build links `libxonline` (all of it, for signing in:
+[Xbox Live](XBOX_LIVE.md)). The library's names are Microsoft C++ ones and the
 dash is built with the other mangling, so they're bound by name with
 clang's assembler labels: the RXDK build only. The Windows and VC7.1
 builds have no accounts.
