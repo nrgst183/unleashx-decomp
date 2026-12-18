@@ -6,9 +6,12 @@
 
 // The network settings in the Xbox config area, read and written with
 // XNetLoadConfigParams/XNetSaveConfigParams (exported by XNet but not in the
-// XDK headers). 0x6EC bytes; only the fields UnleashX touches are named. The
-// MS dashboard writes the "V2" block (dwV2Tag == 'XBV2') and older ones the
-// V1 block, so UnleashX reads and writes whichever is in use.
+// XDK headers). The sector holds 0x1EC bytes (the rest of the 0x6EC is
+// room). The MS dashboard writes the "V2" block (v2Tag == 'XBV2') and older
+// ones the V1 block, so UnleashX reads and writes whichever is in use. The
+// V2 fields past the addresses are from the MS online dashboard's network
+// settings (5960), which write them (see src/net/NetConfig.cpp).
+#pragma pack(push, 1)
 struct XNetConfigParams
 {
 	BYTE unknown00[0x14];
@@ -17,20 +20,35 @@ struct XNetConfigParams
 	DWORD v1Gateway;          // +0x1C
 	DWORD v1Dns1;             // +0x20
 	DWORD v1Dns2;             // +0x24
-	BYTE unknown28[0x14];
+	BYTE hmac[20];            // +0x28 HMAC-SHA1 (XboxHDKey) of +0x3C..+0x1EB and 'XBV2' (MS XNet checks it)
 	DWORD v2Tag;              // +0x3C XNET_CONFIG_V2_TAG
-	DWORD flags;              // +0x40 XNET_CONFIG_STATIC or 0 (DHCP)
-	DWORD unknown44;
-	DWORD v2Ip;               // +0x48
+	WORD flags;               // +0x40 XNET_CONFIG_*
+	BYTE alternateMac[6];     // +0x42 (XNET_CONFIG_MAC)
+	DWORD v2Ip;               // +0x48 (XNET_CONFIG_STATIC_IP)
 	DWORD v2Subnet;           // +0x4C
 	DWORD v2Gateway;          // +0x50
-	DWORD v2Dns1;             // +0x54
+	DWORD v2Dns1;             // +0x54 (XNET_CONFIG_MANUAL_DNS)
 	DWORD v2Dns2;             // +0x58
-	BYTE unknown5C[0x6EC - 0x5C];
+	char hostName[40];        // +0x5C sent with DHCP
+	char pppoeUser[64];       // +0x84 (XNET_CONFIG_PPPOE)
+	char pppoePassword[64];   // +0xC4
+	char pppoeServer[40];     // +0x104 (not set by the MS dashboard)
+	char pppoeService[40];    // +0x12C
+	BYTE xnetState[0x1E8 - 0x154];   // +0x154 XNet's own (the DHCP lease...)
+	DWORD sectorTag;          // +0x1E8 XNET_CONFIG_SECTOR_TAG
+	BYTE unknown1EC[0x6EC - 0x1EC];
 };
+#pragma pack(pop)
 
-#define XNET_CONFIG_V2_TAG 0x58425632   // 'XBV2'
-#define XNET_CONFIG_STATIC 0x0C
+#define XNET_CONFIG_V2_TAG 0x58425632       // 'XBV2'
+#define XNET_CONFIG_SECTOR_TAG 0x58424350   // 'XBCP'
+// The flags (V2).
+#define XNET_CONFIG_MAC 0x0001              // the alternate MAC address
+#define XNET_CONFIG_PPPOE 0x0002
+#define XNET_CONFIG_STATIC_IP 0x0004        // the address, subnet and gateway set here (else DHCP)
+#define XNET_CONFIG_MANUAL_DNS 0x0008       // the DNS servers set here (else from DHCP)
+// Both: what UnleashX's "Static" has always meant.
+#define XNET_CONFIG_STATIC (XNET_CONFIG_STATIC_IP | XNET_CONFIG_MANUAL_DNS)
 
 extern "C" {
 int __stdcall XNetLoadConfigParams(XNetConfigParams *params);

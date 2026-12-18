@@ -1,0 +1,28 @@
+# The Network page (Control Panel, page 4) as the MS dashboard's network
+# settings, and its connection test
+# (tools/xemu_test.py tests/xemu/network.txt --net --hd). Switches DNS
+# Servers to Manual with two servers typed in, runs Test Connection
+# (which saves and applies the Xbox's settings), and checks the saved
+# settings are signed as the MS network library wants. Watch the
+# screenshots for the page and the test box.
+wait 8000
+netconfig
+settingspage 4
+wait 2500
+# DNS Servers (line type 5): Automatic -> Manual.
+settingsselect 5
+press A
+wait 1500
+# Primary DNS (9) and Secondary DNS (10) typed in.
+settingsvalue 9 1.1.1.1
+settingsvalue 10 8.8.8.8
+wait 1000
+# Test Connection (line type 19).
+settingsselect 19
+press A
+wait 30000
+press B
+wait 1000
+netconfig
+dns macs.xbox.com
+end

@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "../common/StrUtil.h"
+#include "NetConfig.h"
 
 BYTE g_bNetworkStarted = 0;
 BOOL g_bNetworkStopping = FALSE;
@@ -137,46 +138,23 @@ static void StartLinkMonitor()
 	}
 }
 
-// Parses one address for ApplyNetworkConfig and stores it in the V1 or V2
-// field. Returns TRUE if it changed.
-static BOOL SetConfigAddress(const std::string &text, DWORD &v1, DWORD &v2, BOOL isV2)
-{
-	DWORD &field = isV2 ? v2 : v1;
-	DWORD addr = inet_addr(text.c_str());
-	if (addr == INADDR_NONE || field == addr)
-		return FALSE;
-	field = addr;
-	return TRUE;
-}
+// (Changed: the settings are the V2 block's, as the MS dashboard keeps
+// them (NetConfig.h), saved with the HMAC the MS network library checks;
+// and DHCP only makes the address automatic, leaving DNS servers set by
+// hand (an Xbox Live service's) alone. The original wrote whichever block
+// was in use, unsigned, so the MS dashboard and the games wiped it; and its
+// DHCP cleared every flag, the DNS servers' too.)
 
-// Like SetConfigAddress, but an empty or invalid string falls back: empty
-// with no address on record uses emptyDefault, invalid uses the current
-// value, or invalidDefault if there's none.
-static BOOL SetConfigAddressWithDefault(const std::string &text, DWORD &v1, DWORD &v2, BOOL isV2,
-                                        const char *emptyDefault, const char *invalidDefault)
+// One address for ApplyNetworkConfig: text, else (empty) the current one,
+// else emptyDefault; a bad one keeps the current one, else invalidDefault.
+static DWORD ConfigAddress(const char *text, DWORD current, const char *emptyDefault, const char *invalidDefault)
 {
-	DWORD &field = isV2 ? v2 : v1;
-	DWORD addr;
-	if (text.size() == 0)
-	{
-		// Both blocks are checked, though only one is written.
-		if (v2 != INADDR_NONE || v1 != INADDR_NONE)
-			return FALSE;
-		field = inet_addr(emptyDefault);
-		return TRUE;
-	}
-
-	addr = inet_addr(text.c_str());
-	if (addr == INADDR_NONE)
-	{
-		addr = field;
-		if (addr == INADDR_NONE)
-			addr = inet_addr(invalidDefault);
-	}
-	if (field == addr)
-		return FALSE;
-	field = addr;
-	return TRUE;
+	if (text == NULL || text[0] == 0)
+		return current != 0 ? current : NetAddressFromText(emptyDefault);
+	DWORD address = NetAddressFromText(text);
+	if (address != 0)
+		return address;
+	return current != 0 ? current : NetAddressFromText(invalidDefault);
 }
 
 // 0x000AED23
@@ -184,48 +162,32 @@ BOOL ApplyNetworkConfig(BOOL useDhcp, const char *ip, const char *subnet, const 
                         const char *dns1, const char *dns2)
 {
 	XNetConfigParams params;
-	memset(&params, 0, sizeof(params));
-	BOOL saved = FALSE;
-	XNetLoadConfigParams(&params);
-	BOOL isV2 = params.v2Tag == XNET_CONFIG_V2_TAG;
+	LoadXboxNetConfig(&params);
+	XNetConfigParams before = params;
 
 	if (!useDhcp)
 	{
-		BOOL changed = params.flags != XNET_CONFIG_STATIC;
-		if (changed)
-			params.flags = XNET_CONFIG_STATIC;
-
-		std::string text;
-		text = ip;
-		changed |= SetConfigAddressWithDefault(text, params.v1Ip, params.v2Ip, isV2,
-		                                       "192.168.0.100", "192.168.0.5");
-		text = subnet;
-		changed |= SetConfigAddressWithDefault(text, params.v1Subnet, params.v2Subnet, isV2,
-		                                       "255.255.255.0", "255.255.255.0");
-		text = gateway;
-		if (text.size() != 0)
-			changed |= SetConfigAddress(text, params.v1Gateway, params.v2Gateway, isV2);
-		text = dns1;
-		if (text.size() != 0)
-			changed |= SetConfigAddress(text, params.v1Dns1, params.v2Dns1, isV2);
-		text = dns2;
-		if (text.size() != 0)
-			changed |= SetConfigAddress(text, params.v1Dns2, params.v2Dns2, isV2);
-
-		if (!changed)
-			goto reload;
+		params.flags |= XNET_CONFIG_STATIC_IP;
+		params.v2Ip = ConfigAddress(ip, params.v2Ip, "192.168.0.100", "192.168.0.5");
+		params.v2Subnet = ConfigAddress(subnet, params.v2Subnet, "255.255.255.0", "255.255.255.0");
+		if (gateway != NULL && gateway[0] != 0 && NetAddressFromText(gateway) != 0)
+			params.v2Gateway = NetAddressFromText(gateway);
+		if (dns1 != NULL && dns1[0] != 0 && NetAddressFromText(dns1) != 0)
+		{
+			params.flags |= XNET_CONFIG_MANUAL_DNS;
+			params.v2Dns1 = NetAddressFromText(dns1);
+			if (dns2 != NULL && dns2[0] != 0 && NetAddressFromText(dns2) != 0)
+				params.v2Dns2 = NetAddressFromText(dns2);
+		}
 	}
 	else
 	{
-		if (params.flags == 0)
-			goto reload;
-		params.flags = 0;
+		params.flags &= ~XNET_CONFIG_STATIC_IP;
 	}
 
-	XNetSaveConfigParams(&params);
-	saved = TRUE;
-
-reload:
+	BOOL saved = FALSE;
+	if (memcmp((BYTE *)&before + 0x3C, (BYTE *)&params + 0x3C, 0x1E8 - 0x3C) != 0 || !XboxNetConfigSigned(&before))
+		saved = SaveXboxNetConfig(&params);
 	XNetLoadConfigParams(&g_netConfig);
 	return saved;
 }
@@ -412,7 +374,7 @@ static unsigned __stdcall NetworkStatusThread(void *)
 						ScanNetworkClients();
 						scanned = TRUE;
 					}
-					if (g_netConfig.flags == XNET_CONFIG_STATIC ||
+					if ((g_netConfig.flags & XNET_CONFIG_STATIC_IP) ||
 					    (g_dwXnAddrStatus & (XNET_GET_XNADDR_STATIC | XNET_GET_XNADDR_DHCP)) != 0)
 						break;
 				}

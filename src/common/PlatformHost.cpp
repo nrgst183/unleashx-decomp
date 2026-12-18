@@ -775,6 +775,12 @@ NTSTATUS __stdcall NtQuerySymbolicLinkObject(HANDLE, PSTRING, PULONG)
 }
 STRING HalDiskSerialNumber = {9, 10, (char *)"HOSTDISK1"};
 BYTE XboxHDKey[16];
+// (No HMAC off the Xbox: a zero digest. Only the Xbox's network settings
+// use it, which the host doesn't have.)
+void __stdcall XcHMAC(BYTE *, DWORD, BYTE *, DWORD, BYTE *, DWORD, BYTE *digest)
+{
+	memset(digest, 0, 20);
+}
 XBOX_KRNL_VERSION XboxKrnlVersion = {1, 0, 5838, 1};
 
 void __stdcall KeQuerySystemTime(LARGE_INTEGER *currentTime)

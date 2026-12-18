@@ -164,6 +164,10 @@ struct SNetworkSettings
 	BOOL m_bUseProxy;           // +0x98 <HTTP UseProxy>
 	std::string m_strProxy;     // +0x9C <HTTP Proxy>
 	int m_nProxyPort;           // +0xB8 <HTTP Port>
+	// (Not in the original.) <Network Type="Xbox">: the Xbox's own network
+	// settings (the MS dashboard's, or the Network page's), left as they
+	// are at startup; m_bDHCP and the addresses aren't applied.
+	BOOL m_bUseXbox;
 };
 
 // <FTP>. At CAppSettings+0x1664. (The implicit constructor is 0x000314B3.)

@@ -56,6 +56,8 @@ public:
 	// For a new screen size: every option menu works out again what its
 	// first Render did (a centered position, a fitted size, the page).
 	static void RelayoutAll();
+	// The same for this menu alone (after its options' texts changed).
+	void Relayout();
 
 	// One option. 0x34 bytes.
 	struct SOption

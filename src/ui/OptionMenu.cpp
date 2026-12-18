@@ -41,18 +41,20 @@ void COptionMenu::RelayoutAll()
 {
 	std::vector<COptionMenu *> &all = OptionMenus();
 	for (size_t i = 0; i < all.size(); i++)
-	{
-		COptionMenu *menu = all[i];
-		if (menu->m_dwAutoLayout & 1)
-			menu->m_fX = 0.0f;
-		if (menu->m_dwAutoLayout & 2)
-			menu->m_fY = 0.0f;
-		if (menu->m_dwAutoLayout & 4)
-			menu->m_fWidth = 0.0f;
-		if (menu->m_dwAutoLayout & 8)
-			menu->m_fHeight = 0.0f;
-		menu->m_nPageSize = 0;
-	}
+		all[i]->Relayout();
+}
+
+void COptionMenu::Relayout()
+{
+	if (m_dwAutoLayout & 1)
+		m_fX = 0.0f;
+	if (m_dwAutoLayout & 2)
+		m_fY = 0.0f;
+	if (m_dwAutoLayout & 4)
+		m_fWidth = 0.0f;
+	if (m_dwAutoLayout & 8)
+		m_fHeight = 0.0f;
+	m_nPageSize = 0;
 }
 
 // 0x000AEADE

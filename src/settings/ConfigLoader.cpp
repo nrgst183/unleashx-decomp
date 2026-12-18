@@ -202,6 +202,12 @@ static void LoadNetwork(CAppSettings *settings, CXmlElement *network)
 		{
 			net.m_bDHCP = TRUE;
 		}
+		else if (StrCmpNoCase(attr->m_strName, "type") == 0 && StrCmpNoCase(attr->m_strValue, "xbox") == 0)
+		{
+			// (Not in the original.) The Xbox's own settings.
+			net.m_bUseXbox = TRUE;
+			net.m_bDHCP = TRUE;
+		}
 	}
 
 	for (CXmlElement *child = g_config.GetFirstChild(network); child != NULL;

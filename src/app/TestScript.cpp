@@ -28,18 +28,31 @@
 //   gamesaves                   open the game saves screen
 //   savelist                    once its scan (and any copy) is done, the games
 //                               and their first saves
-//   savecopy <hd|mu> <title id> <save #> <destination>
+//   savecopy <hd|mu> <title id> <save #> <destination> [yes]
 //                               copy a save as the Select menu does (destination
-//                               0 the hard disk, 1-8 memory units 1A-4B)
+//                               0 the hard disk, 1-8 memory units 1A-4B); "yes"
+//                               answers the replace question
+//   copymenu                    the Copy To menu for the selected save: its
+//                               destinations, free blocks, which are greyed out
 //   savedelete <hd|mu> <title id> [save #]
 //                               delete a save, or without a number the game
 //   saveselect <hd|mu> <title id> [item #]
 //                               select it (for screenshots)
-//                               (title id "live": the drive's Xbox Live accounts)
+//                               (title id "live": the drive's Xbox Live accounts;
+//                               "music": the hard disk's soundtracks)
+//   soundtrack <songs> <name>   a made-up soundtrack on the hard disk
+//   rename <name>               rename the selected soundtrack
 //   liveaccounts                the Xbox Live accounts on the hard disk and units
-//   liveadd <gamertag>          a made-up account on the hard disk
+//   liveadd <gamertag> [p1 p2 p3 p4]
+//                               a made-up account on the hard disk (with a passcode)
 //   livecopy <hd|mu> <account #> <destination> [yes]
 //                               copy an account; "yes" answers the replace question
+//   dns <host>                  the network settings in use, and host looked up
+//   netconfig                   the Xbox's network settings as stored, and whether
+//                               their HMAC is right
+//   settingspage <n>            the Control Panel open on page n (4: Network)
+//   settingsselect <item type>  that line of the open page selected
+//   settingsvalue <type> <text> that line of the open page set to text
 //   end                         "PASS" in the log, then power off
 //
 // Blank lines and lines starting with '#' are skipped. What happens goes to
@@ -49,6 +62,8 @@
 // this does anything.
 #include "UnleashX.h"
 #include "GameManager.h"
+#include "Screens.h"
+#include "SettingsPages.h"
 
 #include <cstdarg>
 #include <cstdio>
@@ -57,6 +72,7 @@
 #include <string>
 #include <vector>
 
+#include "../audio/SoundtrackDB.h"
 #include "../common/FileUtil.h"
 #include "../filemgr/FileManager.h"
 #include "../common/StrUtil.h"
@@ -67,6 +83,8 @@
 #include "../system/FileOps.h"
 #include "../system/SystemControl.h"
 #include "../xml/XmlDocument.h"
+#include "../net/NetConfig.h"
+#include "../net/XNet.h"
 
 int g_nTestLine = -1;            // the script line being run (-1: no script)
 DWORD g_dwTestHeartbeat;         // frames since the dash started
@@ -186,7 +204,10 @@ static int SelectSavedGame(CGameManager *saves, const std::string &where, const 
 	for (size_t i = 0; i < saves->m_games.size(); i++)
 	{
 		SGameEntry *game = saves->m_games[i];
-		BOOL match = titleId == "live" ? game->liveAccounts : !game->liveAccounts && StrCmpNoCase(titleId, game->titleId) == 0;
+		BOOL match = titleId == "live"    ? game->liveAccounts
+		             : titleId == "music" ? game->soundtracks
+		                                  : !game->liveAccounts && !game->soundtracks &&
+		                                        StrCmpNoCase(titleId, game->titleId) == 0;
 		if ((where == "mu") == (game->onMemoryUnit != FALSE) && match)
 		{
 			// (As moving onto it does: the grid's rows from its first.)
@@ -465,12 +486,22 @@ int TestScriptFrame()
 		}
 		if (command == "liveadd")
 		{
-			// liveadd <gamertag>: a made-up account on the hard disk (the
-			// test's copy of it), to have one to work with.
+			// liveadd <gamertag> [p1 p2 p3 p4]: a made-up account on the hard
+			// disk (the test's copy of it), to have one to work with; with
+			// a passcode, those four presses.
 			SLiveAccount account;
 			memset(&account, 0, sizeof(account));
 			account.xuid = 0x0009000000000000ull | (ULONGLONG)GetTickCount();
-			strncpy(account.gamertag, rest.c_str(), sizeof(account.gamertag) - 1);
+			char gamertag[16] = "";
+			int presses[4] = {0, 0, 0, 0};
+			int got = sscanf(rest.c_str(), "%15s %d %d %d %d", gamertag, &presses[0], &presses[1], &presses[2], &presses[3]);
+			strncpy(account.gamertag, gamertag, sizeof(account.gamertag) - 1);
+			if (got >= 5)
+			{
+				account.options |= LIVE_ACCOUNT_PASSCODE;
+				for (int i = 0; i < 4; i++)
+					account.passcode[i] = (BYTE)presses[i];
+			}
 			for (size_t i = 0; i < sizeof(account.reserved); i++)
 				account.reserved[i] = (BYTE)(i * 7 + 1);
 			HRESULT hr = WriteHardDiskLiveAccount(&account);
@@ -543,7 +574,7 @@ int TestScriptFrame()
 			{
 				SGameEntry *selected = saves->m_games[saves->m_nGame];
 				TestLog("selected: %s %s%s, %s, row %d of %d", selected->onMemoryUnit ? "mu" : "hd",
-				        selected->liveAccounts ? "live" : selected->titleId,
+				        selected->liveAccounts ? "live" : selected->soundtracks ? "music" : selected->titleId,
 				        saves->m_bInSaves ? "" : " (the game)",
 				        saves->m_bInSaves && saves->m_nSave < (int)selected->saves.size()
 				            ? selected->saves[saves->m_nSave]->m_pszPath : "-",
@@ -552,7 +583,8 @@ int TestScriptFrame()
 			for (size_t i = 0; i < saves->m_games.size(); i++)
 			{
 				SGameEntry *game = saves->m_games[i];
-				TestLog("game %s %s \"%s\" %s, %s, %s", game->onMemoryUnit ? "mu" : "hd", game->titleId,
+				TestLog("game %s %s \"%s\" %s, %s, %s", game->onMemoryUnit ? "mu" : "hd",
+				        game->liveAccounts ? "live" : game->soundtracks ? "music" : game->titleId,
 				        StrFromWide(game->name).c_str(), StrFromWide(game->countText).c_str(),
 				        StrFromWide(game->blocksText).c_str(), StrFromWide(game->sizeText).c_str());
 				for (size_t j = 0; j < game->saves.size() && j < 4; j++)
@@ -632,6 +664,252 @@ int TestScriptFrame()
 			Next();
 			continue;
 		}
+		if (command == "dns")
+		{
+			// dns <host>: the network settings in use (the config area's),
+			// and the host looked up through XNet (the Xbox's DNS).
+			XNetConfigParams config;
+			memset(&config, 0, sizeof(config));
+			XNetLoadConfigParams(&config);
+			BOOL v2 = config.v2Tag == XNET_CONFIG_V2_TAG;
+			DWORD dns1 = v2 ? config.v2Dns1 : config.v1Dns1, dns2 = v2 ? config.v2Dns2 : config.v1Dns2;
+			TestLog("net config: %s, flags 0x%lx, dns %u.%u.%u.%u %u.%u.%u.%u", v2 ? "V2" : "V1",
+			        (unsigned long)config.flags, dns1 & 0xFF, (dns1 >> 8) & 0xFF, (dns1 >> 16) & 0xFF, dns1 >> 24,
+			        dns2 & 0xFF, (dns2 >> 8) & 0xFF, (dns2 >> 16) & 0xFF, dns2 >> 24);
+#if !defined(UX_WIN32) && defined(__clang__)
+			XNDNS *result = NULL;
+			int started = XNetDnsLookup(rest.c_str(), NULL, &result);
+			DWORD since = GetTickCount();
+			while (started == 0 && result != NULL && result->iStatus == WSAEINPROGRESS && GetTickCount() - since < 15000)
+				Sleep(50);
+			if (started != 0 || result == NULL)
+				TestLog("dns %s: lookup not started (%d)", rest.c_str(), started);
+			else
+			{
+				TestLog("dns %s: status %d, %u addresses%s", rest.c_str(), result->iStatus, result->cina,
+				        result->cina != 0 ? ", first:" : "");
+				if (result->cina != 0)
+				{
+					DWORD a = result->aina[0].s_addr;
+					TestLog("  %u.%u.%u.%u", a & 0xFF, (a >> 8) & 0xFF, (a >> 16) & 0xFF, a >> 24);
+				}
+				XNetDnsRelease(result);
+			}
+#endif
+			Next();
+			continue;
+		}
+		if (command == "settingspage")
+		{
+			// settingspage <n>: the Control Panel open on its page n (0
+			// Auto Launch ... 4 Network ... 9 Display), as A on its icon.
+			int page = 0;
+			sscanf(rest.c_str(), "%d", &page);
+			CXmlElement item;
+			item.m_strName = "Item";
+			item.SetAttribute("Action", "Settings");
+			g_pApp->m_menuEvent.OnItemSelected(&item);
+			CSettingsMenu *menu = g_pApp->m_pSettingsMenu;
+			if (menu == NULL)
+			{
+				Fail("no Control Panel");
+				return 0;
+			}
+			menu->m_nSelected = page;
+			int press = INPUT_A;
+			menu->HandleInput(&press, NULL);
+			TestLog("settingspage %d: %s", page, menu->m_pPages[page] != NULL ? "open" : "not opened");
+			Next();
+			continue;
+		}
+		if (command == "settingsvalue")
+		{
+			// settingsvalue <item type> <text>: that line of the open page
+			// set to text, as its editor would.
+			int type = 0;
+			char text[128] = "";
+			sscanf(rest.c_str(), "%d %127[^\n]", &type, text);
+			CSettingsMenu *menu = g_pApp->m_pSettingsMenu;
+			CSettingsBase *page = menu != NULL && menu->m_nSelected >= 0 && menu->m_nSelected < 10
+			                          ? menu->m_pPages[menu->m_nSelected]
+			                          : NULL;
+			int found = -1;
+			for (size_t i = 0; page != NULL && i < page->m_items.size() && found < 0; i++)
+			{
+				if (page->m_items[i].m_nType == type)
+					found = (int)i;
+			}
+			if (found < 0)
+			{
+				Fail("no such line");
+				return 0;
+			}
+			std::string narrow = text;
+			std::wstring wide(narrow.begin(), narrow.end());
+			page->SetItemValue(&page->m_items[found], wide.c_str(), TRUE);
+			TestLog("settingsvalue %d = %s", type, text);
+			Next();
+			continue;
+		}
+		if (command == "settingsselect")
+		{
+			// settingsselect <item type>: the open page's line of that type
+			// selected (as the d-pad would), e.g. the Network page's Test
+			// Connection.
+			int type = 0;
+			sscanf(rest.c_str(), "%d", &type);
+			CSettingsMenu *menu = g_pApp->m_pSettingsMenu;
+			CSettingsBase *page = menu != NULL && menu->m_nSelected >= 0 && menu->m_nSelected < 10
+			                          ? menu->m_pPages[menu->m_nSelected]
+			                          : NULL;
+			int found = -1;
+			for (size_t i = 0; page != NULL && i < page->m_items.size() && found < 0; i++)
+			{
+				if (page->m_items[i].m_nType == type)
+					found = (int)i;
+			}
+			if (found < 0)
+			{
+				Fail("no such line");
+				return 0;
+			}
+			page->m_nSelected = found;
+			TestLog("settingsselect %d: \"%s\" = \"%s\"%s", type, StrFromWide(page->m_items[found].m_strLabel.c_str()).c_str(),
+			        StrFromWide(page->m_items[found].m_strValue.c_str()).c_str(),
+			        page->m_items[found].m_bEnabled ? "" : " (disabled)");
+			Next();
+			continue;
+		}
+		if (command == "netconfig")
+		{
+			// netconfig: the Xbox's network settings as stored, and whether
+			// their HMAC is the one computed here (the MS XNet's check).
+			XNetConfigParams config;
+			memset(&config, 0, sizeof(config));
+			XNetLoadConfigParams(&config);
+			char mac[20];
+			sprintf(mac, "%02x%02x%02x%02x%02x%02x", config.alternateMac[0], config.alternateMac[1],
+			        config.alternateMac[2], config.alternateMac[3], config.alternateMac[4], config.alternateMac[5]);
+			TestLog("netconfig: v2 tag %08lx, sector tag %08lx, flags 0x%04x, mac %s, host \"%.39s\", pppoe \"%.63s\" / \"%.39s\"",
+			        (unsigned long)config.v2Tag, (unsigned long)config.sectorTag, (unsigned)config.flags, mac,
+			        config.hostName, config.pppoeUser, config.pppoeService);
+			DWORD tag = XNET_CONFIG_V2_TAG;
+			BYTE digest[20];
+			XcHMAC(XboxHDKey, 16, (BYTE *)&config + 0x3C, 0x1B0, (BYTE *)&tag, 4, digest);
+			BOOL a = memcmp(digest, config.hmac, 20) == 0;
+			XcHMAC(XboxHDKey, 16, (BYTE *)&config + 0x3C, 0x1B0, NULL, 0, digest);
+			BOOL b2 = memcmp(digest, config.hmac, 20) == 0;
+			BOOL zero = TRUE;
+			for (int i = 0; i < 20; i++)
+				zero &= config.hmac[i] == 0;
+			TestLog("  hmac stored %02x%02x%02x%02x...%s; matches (data, 'XBV2'): %d, (data alone): %d", config.hmac[0],
+			        config.hmac[1], config.hmac[2], config.hmac[3], zero ? " (zero)" : "", a, b2);
+			// XNet's own state in the block (the DHCP lease, +0x154), raw.
+			const DWORD *lease = (const DWORD *)((const BYTE *)&config + 0x154);
+			for (int row = 0; row < 4; row++)
+				TestLog("  lease +%03x: %08lx %08lx %08lx %08lx", 0x154 + row * 16, (unsigned long)lease[row * 4],
+				        (unsigned long)lease[row * 4 + 1], (unsigned long)lease[row * 4 + 2],
+				        (unsigned long)lease[row * 4 + 3]);
+			// XNet's account of what's in use (XNetGetConfigStatus), raw.
+			SNetConfigStatus status;
+			int state = PollNetConfig(&status);
+			const DWORD *words = (const DWORD *)&status;
+			for (int row = 0; row < 4; row++)
+				TestLog("  status (%d) +%02x: %08lx %08lx %08lx %08lx", state, row * 16, (unsigned long)words[row * 4],
+				        (unsigned long)words[row * 4 + 1], (unsigned long)words[row * 4 + 2],
+				        (unsigned long)words[row * 4 + 3]);
+			Next();
+			continue;
+		}
+		if (command == "copymenu")
+		{
+			// copymenu: the Copy To menu for the selected save, as A then
+			// Copy opens it: each destination and whether it can be chosen.
+			CGameManager *saves = g_pApp->m_pGameManager;
+			if (saves == NULL || !saves->m_bLoaded || saves->m_nGame >= (int)saves->m_games.size())
+			{
+				if (saves == NULL)
+					Fail("the game saves screen isn't open");
+				return 0;
+			}
+			saves->OpenCopyMenu(saves->m_games[saves->m_nGame]);
+			if (saves->m_pCopyMenu != NULL && saves->m_bCopyMenuShown)
+			{
+				for (size_t i = 0; i < saves->m_pCopyMenu->m_options.size(); i++)
+				{
+					COptionMenu::SOption &option = saves->m_pCopyMenu->m_options[i];
+					TestLog("  copy to: %s%s", StrFromWide(option.text.c_str()).c_str(),
+					        option.enabled ? "" : " (greyed out)");
+				}
+			}
+			else
+				TestLog("  no Copy To menu");
+			saves->m_bCopyMenuShown = FALSE;
+			saves->m_bMenuShown = FALSE;
+			if (saves->m_bMessageShown)
+			{
+				TestLog("  message shown (closed by the test)");
+				saves->m_bMessageShown = FALSE;
+			}
+			Next();
+			continue;
+		}
+		if (command == "soundtrack")
+		{
+			// soundtrack <songs> <name>: a soundtrack on the hard disk with
+			// that many made-up songs (a minute each), as the music
+			// player's CD copy writes one.
+			int songs = 0;
+			char name[64] = "";
+			sscanf(rest.c_str(), "%d %63[^\n]", &songs, name);
+			wchar_t wide[64];
+			StrUtf8ToWide(name, wide, 63);
+			DWORD id = 0;
+			BOOL ok = OpenSoundtrackDB() && CreateSoundtrack(wide, &id);
+			for (int i = 0; ok && i < songs; i++)
+			{
+				DWORD songId = AllocateSongId(id);
+				std::string file;
+				StrFormat(file, "%s%04x\\%08x.wma", SOUNDTRACK_MUSIC_DIR, (unsigned)id, (unsigned)songId);
+				std::string bytes(20000, 'x');
+				ok = WriteTextFile(file.c_str(), bytes.c_str(), FALSE);
+				wchar_t song[32];
+				swprintf(song, 32, L"Song %d", i + 1);
+				ok = ok && AddSong(id, songId, 60000, song);
+			}
+			CloseSoundtrackDB();
+			TestLog("soundtrack %s (%04x), %d songs: %s", name, (unsigned)id, songs, ok ? "done" : "FAILED");
+			if (!ok)
+			{
+				Fail("couldn't make the soundtrack");
+				return 0;
+			}
+			Next();
+			continue;
+		}
+		if (command == "rename")
+		{
+			// rename <name>: the selected soundtrack (saveselect hd music #)
+			// renamed, as the keyboard's Done does.
+			CGameManager *saves = g_pApp->m_pGameManager;
+			if (saves == NULL || !saves->m_bLoaded)
+			{
+				if (saves == NULL)
+					Fail("the game saves screen isn't open");
+				return 0;
+			}
+			wchar_t wide[64];
+			StrUtf8ToWide(rest.c_str(), wide, 63);
+			TestLog("rename to %s", rest.c_str());
+			saves->RenameSelectedSoundtrack(wide);
+			if (saves->m_bMessageShown)
+			{
+				TestLog("  message shown (closed by the test)");
+				saves->m_bMessageShown = FALSE;
+			}
+			Next();
+			continue;
+		}
 		if (command == "savecopy" || command == "savedelete")
 		{
 			// savecopy <hd|mu> <title id> <save #> <destination: 0 the hard
@@ -644,9 +922,9 @@ int TestScriptFrame()
 					Fail("the game saves screen isn't open");
 				return 0;
 			}
-			char where[8] = "", titleId[16] = "";
+			char where[8] = "", titleId[16] = "", yes[8] = "";
 			int save = -1, destination = -1;
-			sscanf(rest.c_str(), "%7s %15s %d %d", where, titleId, &save, &destination);
+			sscanf(rest.c_str(), "%7s %15s %d %d %7s", where, titleId, &save, &destination, yes);
 			int game = SelectSavedGame(saves, where, titleId);
 			if (game < 0 || (save >= 0 && save >= (int)saves->m_games[game]->saves.size()))
 			{
@@ -660,8 +938,14 @@ int TestScriptFrame()
 			}
 			if (command == "savecopy")
 			{
-				TestLog("savecopy %s to %d", saves->m_games[game]->saves[save]->m_pszPath, destination);
-				saves->CopySave(saves->m_games[game], saves->m_games[game]->saves[save], destination);
+				TestLog("savecopy %s to %d%s", saves->m_games[game]->saves[save]->m_pszPath, destination,
+				        yes[0] != 0 ? " (replacing)" : "");
+				saves->CopySave(saves->m_games[game], saves->m_games[game]->saves[save], destination, yes[0] != 0);
+				if (saves->m_bSaveCopyPending)
+				{
+					TestLog("  asked to replace it (no answer: not copied)");
+					saves->m_bSaveCopyPending = FALSE;
+				}
 			}
 			else
 			{

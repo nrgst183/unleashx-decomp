@@ -75,6 +75,20 @@ file manager features and a Windows build. See
   * Folders update by themselves when files are added, removed or changed.
   * Names that FATX can't hold are fixed automatically when copying,
     extracting or uploading over FTP. Auto Rename is now on by default.
+* **Game saves, as the MS dashboard's memory screen**
+  ([details](docs/GAME_SAVES.md)):
+  * Saves on memory units and from DVD, sizes in blocks, and the list keeps
+    itself current.
+  * Xbox Live accounts and soundtracks have their own rows. Soundtracks can
+    be renamed and deleted there.
+  * Copy To shows each target's free blocks. Copying onto a save of the same
+    name asks before replacing it.
+* **Network settings, as the MS dashboard's** ([details](docs/SETTINGS.md)):
+  * The IP address and the DNS servers each automatic or manual (an Xbox
+    Live service's DNS), PPPoE, host name, alternate MAC, and a connection
+    test (cable, IP, DNS).
+  * Saved signed as the MS dashboard's, so it and the games keep them (the
+    original's were wiped by it).
 * **XBE patching:**
   * **Flicker Filter Patch** in the file manager's menu.
   * **Apply Patch File** applies an XBMC4Gamers patch file.

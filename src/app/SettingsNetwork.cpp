@@ -9,16 +9,20 @@
 #include "../audio/Sound.h"
 #include "../common/StrUtil.h"
 #include "../net/FtpServer.h"
+#include "../net/NetConfig.h"
 #include "../net/Network.h"
 #include "../net/XNet.h"
 #include "../render/Draw.h"
+#include "../render/Fonts.h"
 #include "../settings/AppSettings.h"
 #include "../settings/ConfigLoader.h"
 #include "../skin/Skin.h"
+#include "../skin/SkinColors.h"
 #include "../skin/SkinText.h"
 #include "../system/SystemInfo.h"
 #include "../ui/Language.h"
 #include "../ui/StringIds.h"
+#include "../ui/VirtualKeyboard.h"
 #include "Screens.h"
 
 // 0x000C1B1A
@@ -60,21 +64,62 @@ HRESULT CNetworkSetting::Init(CXBFont *font)
 	AddItem(GetString(STR_LINK_STATUS), GetSkinTextValue(TEXT_LINKSTATUS), ITEM_LINK_STATUS, FALSE, TRUE);
 	AddItem(GetString(STR_MAC_ADDRESS), GetSkinTextValue(TEXT_MAC), ITEM_MAC_ADDRESS, FALSE, TRUE);
 	AddItem(GetString(STR_ENABLE), net.m_bEnable ? L"Yes" : L"No", ITEM_ENABLE, FALSE, TRUE);
-	AddItem(GetString(STR_TYPE), net.m_bDHCP ? L"DHCP" : L"Static", ITEM_TYPE, FALSE, TRUE);
-
-	// The static address lines: the configured IP, or the one in use.
-	BOOL staticAddress = net.m_bEnable && !net.m_bDHCP;
-	ToWide(net.m_strIP, text, (int)net.m_strIP.size() + 1, 80);
-	if (wcslen(text) == 0)
+	// (Changed, as the MS dashboard: the Xbox's own settings, the address and
+	// the DNS servers each Automatic or Manual; set by hand, the lines show
+	// what's set, else what's in use. The original had DHCP / Static from
+	// Config.xml, which it wrote over the Xbox's at every start.)
+	LoadXboxNetConfig(&m_config);
+	BOOL manualIp = (m_config.flags & XNET_CONFIG_STATIC_IP) != 0;
+	BOOL manualDns = (m_config.flags & XNET_CONFIG_MANUAL_DNS) != 0;
+	AddItem(L"IP Address", manualIp ? L"Manual" : L"Automatic", ITEM_TYPE, FALSE, net.m_bEnable);
+	AddItem(L"DNS Servers", manualDns ? L"Manual" : L"Automatic", ITEM_DNS_MODE, FALSE, net.m_bEnable);
 	{
-		std::string ip = GetIPAddressString();
-		ToWide(ip, text, (int)GetIPAddressString().size() + 1, 80);
+		std::string set[5] = {NetAddressText(m_config.v2Ip), NetAddressText(m_config.v2Subnet),
+		                      NetAddressText(m_config.v2Gateway), NetAddressText(m_config.v2Dns1),
+		                      NetAddressText(m_config.v2Dns2)};
+		static const int labels[3] = {STR_IP_ADDRESS, STR_SUBNET_MASK, STR_GATEWAY};
+		static const int inUse[5] = {TEXT_IP, TEXT_SUBNET, TEXT_GATEWAY, TEXT_DNS1, TEXT_DNS2};
+		for (int i = 0; i < 5; i++)
+		{
+			BOOL manual = i < 3 ? manualIp : manualDns;
+			std::wstring value;
+			if (manual)
+				value = std::wstring(set[i].begin(), set[i].end());
+			else
+				value = GetSkinTextValue(inUse[i]);
+			const wchar_t *label = i < 3 ? GetString(labels[i]) : (i == 3 ? L"Primary DNS" : L"Secondary DNS");
+			AddItem(label, value.c_str(), ITEM_IP + i, FALSE, net.m_bEnable && manual);
+		}
 	}
-	AddItem(GetString(STR_IP_ADDRESS), text, ITEM_IP, FALSE, staticAddress);
-	AddItem(GetString(STR_SUBNET_MASK), GetSkinTextValue(TEXT_SUBNET), ITEM_SUBNET, FALSE, staticAddress);
-	AddItem(GetString(STR_GATEWAY), GetSkinTextValue(TEXT_GATEWAY), ITEM_GATEWAY, FALSE, staticAddress);
-	AddItem(L"DNS 1", GetSkinTextValue(TEXT_DNS1), ITEM_DNS1, FALSE, TRUE);
-	AddItem(L"DNS 2", GetSkinTextValue(TEXT_DNS2), ITEM_DNS2, FALSE, TRUE);
+
+	BOOL pppoe = (m_config.flags & XNET_CONFIG_PPPOE) != 0;
+	AddItem(L"PPPoE", L"", ITEM_PPPOE_HEADER, TRUE, TRUE);
+	AddItem(L"PPPoE", pppoe ? L"On" : L"Off", ITEM_PPPOE, FALSE, net.m_bEnable);
+	{
+		char field[65];
+		memcpy(field, m_config.pppoeUser, 64);
+		field[64] = 0;
+		ToWide(field, text, (int)strlen(field) + 1, 80);
+		AddItem(L"User Name", text, ITEM_PPPOE_USER, FALSE, net.m_bEnable && pppoe);
+		memcpy(field, m_config.pppoePassword, 64);
+		field[64] = 0;
+		m_strPppoePassword = field;
+		AddItem(L"Password", m_strPppoePassword.size() != 0 ? L"**********" : L"", ITEM_PPPOE_PASSWORD, FALSE,
+		        net.m_bEnable && pppoe);
+		memcpy(field, m_config.pppoeService, 40);
+		field[40] = 0;
+		ToWide(field, text, (int)strlen(field) + 1, 80);
+		AddItem(L"Service Name", text, ITEM_PPPOE_SERVICE, FALSE, net.m_bEnable && pppoe);
+		AddItem(L"Advanced", L"", ITEM_ADVANCED_HEADER, TRUE, TRUE);
+		memcpy(field, m_config.hostName, 40);
+		field[40] = 0;
+		ToWide(field, text, (int)strlen(field) + 1, 80);
+		AddItem(L"Host Name", text, ITEM_HOST_NAME, FALSE, net.m_bEnable);
+		std::string mac = NetMacText(m_config.alternateMac);
+		AddItem(L"Alternate MAC", mac.size() != 0 ? std::wstring(mac.begin(), mac.end()).c_str() : L"None",
+		        ITEM_ALT_MAC, FALSE, net.m_bEnable);
+	}
+	AddItem(L"Test Connection", L"Cable, IP, DNS", ITEM_TEST, FALSE, net.m_bEnable);
 
 	AddItem(GetString(STR_FTP_SERVER), L"", ITEM_FTP_HEADER, TRUE, TRUE);
 	AddItem(GetString(STR_ENABLE), ftp.m_bEnable ? L"Yes" : L"No", ITEM_FTP_ENABLE, FALSE, TRUE);
@@ -119,6 +164,8 @@ HRESULT CNetworkSetting::Init(CXBFont *font)
 	AddItem(GetString(STR_SAVE), L"", ITEM_SAVE, FALSE, TRUE);
 	AddItem(GetString(STR_RESET), L"(Cancel changes)", ITEM_RESET, FALSE, TRUE);
 	AddItem(GetString(STR_EXIT), L"", ITEM_EXIT, FALSE, TRUE);
+	ShowAddresses(FALSE);   // (the Automatic lines: what's in use)
+	ClearChanged();
 	return S_OK;
 }
 
@@ -134,20 +181,28 @@ void CNetworkSetting::SetItemEnabled(int index, BOOL enabled)
 		break;
 	case ITEM_ENABLE:
 	{
-		m_items[ITEM_TYPE].m_bEnabled = enabled;
-		m_items[ITEM_DNS1].m_bEnabled = enabled;
-		m_items[ITEM_DNS2].m_bEnabled = enabled;
-		m_items[ITEM_AUTO_DETECT].m_bEnabled = enabled;
-		BOOL isStatic = enabled && _wcsicmp(m_items[ITEM_TYPE].m_strValue.c_str(), L"STATIC") == 0;
-		m_items[ITEM_IP].m_bEnabled = isStatic;
-		m_items[ITEM_SUBNET].m_bEnabled = isStatic;
-		m_items[ITEM_GATEWAY].m_bEnabled = isStatic;
+		static const int lines[] = {ITEM_TYPE, ITEM_DNS_MODE, ITEM_PPPOE, ITEM_HOST_NAME, ITEM_ALT_MAC, ITEM_TEST,
+		                            ITEM_AUTO_DETECT};
+		for (size_t i = 0; i < sizeof(lines) / sizeof(lines[0]); i++)
+			m_items[lines[i]].m_bEnabled = enabled;
+		SetItemEnabled(ITEM_TYPE, enabled && m_items[ITEM_TYPE].m_strValue == L"Manual");
+		SetItemEnabled(ITEM_DNS_MODE, enabled && m_items[ITEM_DNS_MODE].m_strValue == L"Manual");
+		SetItemEnabled(ITEM_PPPOE, enabled && m_items[ITEM_PPPOE].m_strValue == L"On");
 		break;
 	}
 	case ITEM_TYPE:
 		m_items[ITEM_IP].m_bEnabled = enabled;
 		m_items[ITEM_SUBNET].m_bEnabled = enabled;
 		m_items[ITEM_GATEWAY].m_bEnabled = enabled;
+		break;
+	case ITEM_DNS_MODE:
+		m_items[ITEM_DNS1].m_bEnabled = enabled;
+		m_items[ITEM_DNS2].m_bEnabled = enabled;
+		break;
+	case ITEM_PPPOE:
+		m_items[ITEM_PPPOE_USER].m_bEnabled = enabled;
+		m_items[ITEM_PPPOE_PASSWORD].m_bEnabled = enabled;
+		m_items[ITEM_PPPOE_SERVICE].m_bEnabled = enabled;
 		break;
 	case ITEM_FTP_ENABLE:
 		for (int i = ITEM_FTP_USER; i <= ITEM_FTP_BOOST; i++)
@@ -160,38 +215,28 @@ void CNetworkSetting::SetItemEnabled(int index, BOOL enabled)
 	}
 }
 
-// The XNet address of one of the five lines, in the block in use.
-static DWORD GetConfigAddress(int index)
-{
-	const DWORD *v2 = &g_netConfig.v2Ip;
-	const DWORD *v1 = &g_netConfig.v1Ip;
-	return g_netConfig.v2Tag == XNET_CONFIG_V2_TAG ? v2[index] : v1[index];
-}
-
 // 0x000C0107
 void CNetworkSetting::ShowAddresses(BOOL current)
 {
-	wchar_t text[100];
-	if (!current)
+	// (Changed: the lines that are Automatic show what's in use; the Manual
+	// ones keep what's set or typed. current: also the Manual ones' in-use
+	// values, when switching one to Manual with nothing set.)
+	static const int inUse[5] = {TEXT_IP, TEXT_SUBNET, TEXT_GATEWAY, TEXT_DNS1, TEXT_DNS2};
+	// (In use: XNet's own account of it (the DHCP lease's gateway and DNS
+	// servers too), else the skin's texts.)
+	DWORD addresses[5];
+	BOOL known = GetNetConfigInUse(addresses);
+	BOOL manualIp = m_items[ITEM_TYPE].m_strValue == L"Manual";
+	BOOL manualDns = m_items[ITEM_DNS_MODE].m_strValue == L"Manual";
+	for (int i = 0; i < 5; i++)
 	{
-		// The settings, unless the line was edited. Quirk: converted
-		// without the '\0'.
-		SNetworkSettings &net = g_pSettings->m_network;
-		const std::string *values[] = { &net.m_strIP, &net.m_strSubnet, &net.m_strGateway, &net.m_strDNS1,
-		                                &net.m_strDNS2 };
-		for (int i = 0; i < 5; i++)
+		CSettingItem &item = m_items[ITEM_IP + i];
+		BOOL manual = i < 3 ? manualIp : manualDns;
+		if (!manual || (current && item.m_strValue.size() == 0))
 		{
-			ToWide(*values[i], text, (int)values[i]->size(), 100);
-			if (!m_items[ITEM_IP + i].m_bChanged)
-				SetItemValue(&m_items[ITEM_IP + i], text, FALSE);
-		}
-	}
-	else
-	{
-		for (int i = 0; i < 5; i++)
-		{
-			swprintf(text, 100, L"%hs", FormatIPAddress(GetConfigAddress(i)).c_str());
-			SetItemValue(&m_items[ITEM_IP + i], text, FALSE);
+			std::string text = known ? NetAddressText(addresses[i]) : std::string();
+			std::wstring value = known ? std::wstring(text.begin(), text.end()) : std::wstring(GetSkinTextValue(inUse[i]));
+			SetItemValue(&item, value.c_str(), manual);
 		}
 	}
 }
@@ -205,6 +250,18 @@ BOOL ValidateSettingValue(int index, wchar_t *text, char *message)
 	const char *rangeMessage;
 	switch (index)
 	{
+	case CNetworkSetting::ITEM_HOST_NAME:
+		// (As the MS dashboard: printable, no spaces.)
+		for (const wchar_t *c = text; c != NULL && *c != 0; c++)
+		{
+			if (*c <= 0x20 || *c > 0x7D)
+			{
+				sprintf(message, "A host name can't have spaces or special characters.");
+				text[0] = 0;
+				return FALSE;
+			}
+		}
+		return TRUE;
 	case CNetworkSetting::ITEM_FTP_PORT:
 		minimum = 1;
 		maximum = 0xFFFF;
@@ -283,6 +340,30 @@ HRESULT CNetworkSetting::HandleInput(int *action, SGamepadState **pad)
 				// Numbers as checked; the text lines as typed.
 				switch (m_nSelected)
 				{
+				case ITEM_PPPOE_PASSWORD:
+					// (Kept here; the line shows stars.)
+					m_strPppoePassword = StrFromWide(text);
+					SetItemValue(&m_items[m_nSelected], m_strPppoePassword.size() != 0 ? L"**********" : L"", TRUE);
+					m_items[m_nSelected].m_bChanged = TRUE;
+					m_bModified = TRUE;
+					break;
+				case ITEM_ALT_MAC:
+				{
+					BYTE mac[6];
+					std::string typed = StrFromWide(text);
+					if (typed.size() == 0)
+						SetItemValue(&m_items[m_nSelected], L"None", TRUE);
+					else if (NetMacFromText(typed.c_str(), mac))
+					{
+						std::string shown = NetMacText(mac);
+						SetItemValue(&m_items[m_nSelected], std::wstring(shown.begin(), shown.end()).c_str(), TRUE);
+					}
+					else
+						ShowMessage("An alternate MAC address is 12 hex digits (0-9, A-F), and its second digit is "
+						            "even (not a group address). Leave it empty for none.",
+						            L"Invalid Value", MSGBOX_BUTTONS_OK);
+					break;
+				}
 				case ITEM_FTP_PORT:
 				case ITEM_FTP_MAX_USERS:
 				case ITEM_FTP_MIN_PASV_PORT:
@@ -332,6 +413,23 @@ HRESULT CNetworkSetting::HandleInput(int *action, SGamepadState **pad)
 	CSettingItem item = m_items[m_nSelected];
 	static DWORD s_dwNextRefresh = GetTickCount() + 3000;   // 0x0027A42C
 
+	if (m_bTesting)
+	{
+		// (Not in the original.) The connection test takes the input: B
+		// closes it (and stops it).
+		UpdateTest();
+		if (*action == INPUT_B || *action == INPUT_BACK || *action == INPUT_A)
+		{
+			if (*action == INPUT_A && m_nTestStep < TEST_STEPS)
+				return S_OK;   // (A closes it once it's done)
+			*action = INPUT_NONE;
+			m_bTesting = FALSE;
+			StopHostLookup();
+			PlaySound(m_pSoundSelect);
+		}
+		return S_OK;
+	}
+
 	switch (*action)
 	{
 	case INPUT_NONE:
@@ -340,41 +438,18 @@ HRESULT CNetworkSetting::HandleInput(int *action, SGamepadState **pad)
 		if (s_dwNextRefresh >= GetTickCount())
 			return S_OK;
 		s_dwNextRefresh = GetTickCount() + 3000;
-		if (!IsEthernetLinkUp())
+		// (Changed: the link as the sensor thread reads it; asking here held
+		// the page for seconds at a time with no cable, which looked hung.)
+		if (!SkinLinkIsUp())
 		{
 			SetItemValue(&m_items[ITEM_CURRENT_IP], L"No Link", FALSE);
 			SetItemValue(&m_items[ITEM_LINK_STATUS], L"", FALSE);
 			return S_OK;
 		}
-		SNetworkSettings &net = g_pSettings->m_network;
-		if (net.m_bEnable && net.m_strIP.size() == 0)
-		{
-			// No address configured: take the one in use (if any yet).
-			DWORD ip = GetConfigAddress(0);
-			if (ip == (DWORD)-1 || ip == 0)
-			{
-				SetItemValue(&m_items[ITEM_CURRENT_IP], L"No Link", FALSE);
-				return S_OK;
-			}
-			net.m_strIP = FormatIPAddress(GetConfigAddress(0));
-			net.m_strSubnet = FormatIPAddress(GetConfigAddress(1));
-			net.m_strGateway = FormatIPAddress(GetConfigAddress(2));
-			net.m_strDNS1 = FormatIPAddress(GetConfigAddress(3));
-			net.m_strDNS2 = FormatIPAddress(GetConfigAddress(4));
-			return S_OK;
-		}
 		SetItemValue(&m_items[ITEM_CURRENT_IP], GetSkinTextValue(TEXT_IP), FALSE);
 		SetItemValue(&m_items[ITEM_LINK_STATUS], GetSkinTextValue(TEXT_LINKSTATUS), FALSE);
-		if (net.m_bDHCP)
-		{
-			ShowAddresses(TRUE);
-			s_dwNextRefresh += 2000;
-		}
-		else if (!m_bModified)
-		{
-			ShowAddresses(FALSE);
-			s_dwNextRefresh += 5000;
-		}
+		// (The Automatic lines: what's in use.)
+		ShowAddresses(FALSE);
 		return S_OK;
 	}
 
@@ -386,8 +461,16 @@ HRESULT CNetworkSetting::HandleInput(int *action, SGamepadState **pad)
 		// Clears the user, password or SYST.
 		if (IsSelectedDisabled())
 			return S_OK;
-		if (item.m_nType == ITEM_FTP_USER || item.m_nType == ITEM_FTP_PASSWORD || item.m_nType == ITEM_FTP_SYST)
+		if (item.m_nType == ITEM_FTP_USER || item.m_nType == ITEM_FTP_PASSWORD || item.m_nType == ITEM_FTP_SYST ||
+		    item.m_nType == ITEM_PPPOE_USER || item.m_nType == ITEM_PPPOE_SERVICE || item.m_nType == ITEM_HOST_NAME)
 			SetItemValue(&m_items[m_nSelected], L"", TRUE);
+		else if (item.m_nType == ITEM_PPPOE_PASSWORD)
+		{
+			m_strPppoePassword.clear();
+			SetItemValue(&m_items[m_nSelected], L"", TRUE);
+		}
+		else if (item.m_nType == ITEM_ALT_MAC)
+			SetItemValue(&m_items[m_nSelected], L"None", TRUE);
 		return S_OK;
 
 	default:
@@ -404,22 +487,43 @@ HRESULT CNetworkSetting::HandleInput(int *action, SGamepadState **pad)
 	switch (item.m_nType)
 	{
 	case ITEM_TYPE:
+	case ITEM_DNS_MODE:
 	{
-		BOOL isStatic;
-		if (_wcsicmp(value, L"Static") == 0)
-		{
-			SetItemValue(selected, L"DHCP", TRUE);
-			isStatic = FALSE;
-		}
-		else
-		{
-			SetItemValue(selected, L"Static", TRUE);
-			isStatic = TRUE;
-		}
-		SetItemEnabled(ITEM_TYPE, isStatic);
-		ShowAddresses(!isStatic);
+		// Automatic / Manual. (Changed: the address and the DNS servers
+		// each, as the MS dashboard; the original's DHCP / Static was both.)
+		BOOL manual = _wcsicmp(value, L"Manual") != 0;
+		SetItemValue(selected, manual ? L"Manual" : L"Automatic", TRUE);
+		SetItemEnabled(item.m_nType, manual);
+		ShowAddresses(TRUE);
 		break;
 	}
+	case ITEM_PPPOE:
+	{
+		BOOL on = _wcsicmp(value, L"On") != 0;
+		SetItemValue(selected, on ? L"On" : L"Off", TRUE);
+		SetItemEnabled(ITEM_PPPOE, on);
+		break;
+	}
+	case ITEM_PPPOE_USER:
+		OpenKeyboard(label, value, FALSE, 63, 0);
+		break;
+	case ITEM_PPPOE_PASSWORD:
+	{
+		std::wstring password(m_strPppoePassword.begin(), m_strPppoePassword.end());
+		OpenKeyboard(label, password.c_str(), TRUE, 63, 0);
+		break;
+	}
+	case ITEM_PPPOE_SERVICE:
+	case ITEM_HOST_NAME:
+		OpenKeyboard(label, value, FALSE, 39, 0);
+		break;
+	case ITEM_ALT_MAC:
+		OpenKeyboard(L"Alternate MAC (12 hex digits, empty for none)", _wcsicmp(value, L"None") == 0 ? L"" : value,
+		             FALSE, 12, 0);
+		break;
+	case ITEM_TEST:
+		StartTest();
+		break;
 
 	case ITEM_IP:
 	case ITEM_SUBNET:
@@ -585,9 +689,12 @@ BOOL CNetworkSetting::Save()
 			changed = needRestart = TRUE;
 			break;
 		case ITEM_TYPE:
-			net.m_bDHCP = _wcsicmp(value, L"dhcp") == 0;
-			element->SetAttribute("Type", net.m_bDHCP ? "DHCP" : "Static");
-			changed = needRestart = TRUE;
+			// (Changed: the Xbox's own settings from now on (they're saved
+			// and applied below), not Config.xml's at every start.)
+			net.m_bDHCP = _wcsicmp(value, L"Automatic") == 0;
+			net.m_bUseXbox = TRUE;
+			element->SetAttribute("Type", "Xbox");
+			changed = TRUE;
 			break;
 		case ITEM_IP:
 		case ITEM_SUBNET:
@@ -599,7 +706,7 @@ BOOL CNetworkSetting::Save()
 			                           &net.m_strDNS2 };
 			text = StrFromWide(value);
 			element->SetValue(text.c_str());
-			changed = needRestart = TRUE;
+			changed = TRUE;   // (applied below, without a restart)
 			*strings[it->m_nType - ITEM_IP] = text;
 			break;
 		}
@@ -695,5 +802,285 @@ BOOL CNetworkSetting::Save()
 			break;
 		}
 	}
+	// (Not in the original.) The Xbox's network settings, as the MS
+	// dashboard keeps them: saved (signed) and applied at once, and
+	// Config.xml told to leave them alone at startup.
+	BOOL network = FALSE;
+	for (int i = ITEM_TYPE; i <= ITEM_ALT_MAC; i++)
+		network |= m_items[i].m_bChanged && !m_items[i].m_bHeader;
+	if (ok && network)
+	{
+		if (!SaveXboxSettings())
+		{
+			sprintf(message, "Unable to save the Xbox's network settings.");
+			ok = FALSE;
+		}
+		CXmlElement *element = g_config.FindElement(settings, "Network");
+		if (element != NULL || GetOrAddChildElement("Network", settings, &element))
+		{
+			element->SetAttribute("Type", "Xbox");
+			net.m_bUseXbox = TRUE;
+			net.m_bDHCP = m_items[ITEM_TYPE].m_strValue == L"Automatic";
+		}
+		changed = TRUE;
+	}
 	return FinishSave(ok, message, changed, needRestart);
+}
+
+void CNetworkSetting::ConfigFromItems(XNetConfigParams *config)
+{
+	*config = m_config;
+	// Each line Automatic/Manual, its addresses kept either way (as the MS
+	// dashboard: switching back to Manual finds them again).
+	config->flags &= ~(XNET_CONFIG_STATIC_IP | XNET_CONFIG_MANUAL_DNS | XNET_CONFIG_PPPOE);
+	if (m_items[ITEM_TYPE].m_strValue == L"Manual")
+	{
+		config->flags |= XNET_CONFIG_STATIC_IP;
+		config->v2Ip = NetAddressFromText(StrFromWide(m_items[ITEM_IP].m_strValue.c_str()).c_str());
+		config->v2Subnet = NetAddressFromText(StrFromWide(m_items[ITEM_SUBNET].m_strValue.c_str()).c_str());
+		config->v2Gateway = NetAddressFromText(StrFromWide(m_items[ITEM_GATEWAY].m_strValue.c_str()).c_str());
+	}
+	if (m_items[ITEM_DNS_MODE].m_strValue == L"Manual")
+	{
+		config->flags |= XNET_CONFIG_MANUAL_DNS;
+		config->v2Dns1 = NetAddressFromText(StrFromWide(m_items[ITEM_DNS1].m_strValue.c_str()).c_str());
+		config->v2Dns2 = NetAddressFromText(StrFromWide(m_items[ITEM_DNS2].m_strValue.c_str()).c_str());
+	}
+	if (m_items[ITEM_PPPOE].m_strValue == L"On")
+		config->flags |= XNET_CONFIG_PPPOE;
+	std::string text = StrFromWide(m_items[ITEM_PPPOE_USER].m_strValue.c_str());
+	memset(config->pppoeUser, 0, sizeof(config->pppoeUser));
+	strncpy(config->pppoeUser, text.c_str(), sizeof(config->pppoeUser) - 1);
+	memset(config->pppoePassword, 0, sizeof(config->pppoePassword));
+	strncpy(config->pppoePassword, m_strPppoePassword.c_str(), sizeof(config->pppoePassword) - 1);
+	text = StrFromWide(m_items[ITEM_PPPOE_SERVICE].m_strValue.c_str());
+	memset(config->pppoeService, 0, sizeof(config->pppoeService));
+	strncpy(config->pppoeService, text.c_str(), sizeof(config->pppoeService) - 1);
+	text = StrFromWide(m_items[ITEM_HOST_NAME].m_strValue.c_str());
+	memset(config->hostName, 0, sizeof(config->hostName));
+	strncpy(config->hostName, text.c_str(), sizeof(config->hostName) - 1);
+	text = StrFromWide(m_items[ITEM_ALT_MAC].m_strValue.c_str());
+	if (!NetMacFromText(text.c_str(), config->alternateMac))
+		memset(config->alternateMac, 0, sizeof(config->alternateMac));
+}
+
+BOOL CNetworkSetting::SaveXboxSettings()
+{
+	XNetConfigParams config;
+	ConfigFromItems(&config);
+	if (!SaveXboxNetConfig(&config))
+		return FALSE;
+	m_config = config;
+	XNetLoadConfigParams(&g_netConfig);
+	ApplyXboxNetConfig(&config);   // (at once, as the MS dashboard)
+	return TRUE;
+}
+
+// ---- The connection test (not in the original) -----------------------------
+//
+// As the MS online dashboard's network status screen: three lines, each
+// tested in turn, the first that fails with what to do about it.
+//   Cable: the link (XNetGetEthernetLinkStatus).
+//   IP Settings: the page's settings saved and applied (XNetConfig), and
+//     XNetGetConfigStatus until it's done (30 seconds at most).
+//   DNS: DNS servers known, and Xbox Live's sign-in server (macs.xbox.com)
+//     found with them. (The MS dashboard only checks there are DNS servers
+//     and learns the rest from the logon; looking it up says plainly that
+//     it's the DNS that doesn't know Xbox Live, which is what an Xbox Live
+//     service's DNS servers fix.)
+// (The MS dashboard's last line, the machine logging on to Xbox Live, needs
+// an Xbox Live client this dash doesn't have yet.)
+
+static const wchar_t *const s_testLines[] = {L"Cable", L"IP Settings", L"DNS"};
+
+void CNetworkSetting::StartTest()
+{
+	m_bTesting = TRUE;
+	m_nTestStep = 0;
+	m_bTestStepStarted = FALSE;
+	m_strTestHelp.clear();
+	for (int i = 0; i < TEST_STEPS; i++)
+	{
+		m_testState[i] = TEST_NOT_RUN;
+		m_testDetail[i].clear();
+	}
+}
+
+void CNetworkSetting::UpdateTest()
+{
+	if (m_nTestStep >= TEST_STEPS)
+		return;
+	int step = m_nTestStep;
+	if (!m_bTestStepStarted)
+	{
+		m_bTestStepStarted = TRUE;
+		m_dwTestStart = GetTickCount();
+		m_testState[step] = TEST_RUNNING;
+		if (step == TEST_IP)
+		{
+			// The settings as the page shows them, saved and applied.
+			if (!SaveXboxSettings())
+			{
+				m_testState[step] = TEST_FAILED;
+				m_testDetail[step] = L"Not saved";
+				m_strTestHelp = L"The network settings couldn't be saved.";
+				m_nTestStep = TEST_STEPS;
+				return;
+			}
+			// (The page stays changed: leaving it still saves Config.xml.)
+		}
+		else if (step == TEST_DNS)
+		{
+			StartHostLookup("macs.xbox.com");
+		}
+	}
+	DWORD elapsed = GetTickCount() - m_dwTestStart;
+	int result = 0;   // 1 passed, -1 failed
+	switch (step)
+	{
+	case TEST_CABLE:
+		// (The sensor thread's reading: up to 5 seconds for its first.)
+		if (SkinLinkIsUp())
+			result = 1;
+		else if (elapsed > 5000)
+		{
+			result = -1;
+			m_testDetail[step] = L"Check cables";
+			m_strTestHelp = L"Make sure the network cable is plugged in to the Xbox and to your modem or router.";
+		}
+		break;
+	case TEST_IP:
+	{
+		SNetConfigStatus status;
+		int done = PollNetConfig(&status);
+		if (done > 0)
+		{
+			result = 1;
+			// (The address in use: XNet's account, else the dash's.)
+			std::string ip = status.ip != 0 ? NetAddressText(status.ip) : GetIPAddressString();
+			m_testDetail[step] = std::wstring(ip.begin(), ip.end());
+		}
+		else if (done < 0 || elapsed > 30000)
+		{
+			result = -1;
+			if (status.flags & NETCFG_STATUS_NO_LINK)
+				m_testDetail[step] = L"No link";
+			else if (status.flags & NETCFG_STATUS_STATIC_IP_IN_USE)
+				m_testDetail[step] = L"Address in use";
+			else if (status.flags & NETCFG_STATUS_BAD_MAC)
+				m_testDetail[step] = L"Bad MAC address";
+			else
+				m_testDetail[step] = L"IP not confirmed";
+			if (m_items[ITEM_PPPOE].m_strValue == L"On")
+				m_strTestHelp = L"Check the PPPoE user name, password and service name your provider gave you.";
+			else if (m_items[ITEM_TYPE].m_strValue == L"Manual")
+				m_strTestHelp = L"Check the IP address, subnet mask and gateway, or set IP Address to Automatic.";
+			else
+				m_strTestHelp = L"No address came from your router (DHCP). Restart the router, or set the address by "
+				                L"hand.";
+		}
+		break;
+	}
+	case TEST_DNS:
+	{
+		DWORD address = 0;
+		int found = PollHostLookup(&address);
+		if (found > 0)
+		{
+			result = 1;
+			m_testDetail[step] = L"Xbox Live found";
+			m_strTestHelp = L"Your Xbox's network settings work, and its DNS servers know Xbox Live.";
+		}
+		else if (found < 0 || elapsed > 15000)
+		{
+			result = -1;
+			if (m_testDetail[step].size() == 0)
+				m_testDetail[step] = L"Xbox Live not found";
+			m_strTestHelp = L"The DNS servers don't know Xbox Live. Set DNS Servers to Manual with an Xbox Live "
+			                L"service's (such as Insignia's), then test again.";
+		}
+		break;
+	}
+	}
+	if (result == 0)
+		return;
+	if (step == TEST_DNS)
+		StopHostLookup();
+	m_testState[step] = result > 0 ? TEST_PASSED : TEST_FAILED;
+	m_bTestStepStarted = FALSE;
+	m_nTestStep = result > 0 ? step + 1 : TEST_STEPS;
+	if (result > 0)
+		PlaySound(m_pSoundMove);
+}
+
+HRESULT CNetworkSetting::Render()
+{
+	HRESULT hr = CSettingsBase::Render();
+	if (!m_bTesting || m_pFont == NULL)
+		return hr;
+	// A box over the page: the four lines, each with its state, then what
+	// to do about a failure.
+	float width = 440.0f, height = 230.0f;
+	float x = (640.0f - width) * 0.5f, y = (480.0f - height) * 0.5f;
+	ScaleToScreen(&x, &width, &y, &height, TRUE);
+	DrawBevelBox(x, y, width, height, g_colorScheme.DIALOG_BORDERCOLOR, g_colorScheme.DIALOG_BACKCOLOR, 1.0f, 1);
+	float lineHeight = m_pFont->m_fFontHeight * m_pFont->m_fScaleFactorY;
+	float textX = x + 14.0f;
+	float textY = y + 10.0f;
+	m_pFont->DrawText(textX, textY, g_colorScheme.CAPTION_TEXTCOLOR, L"Test Connection", 0, 0.0f);
+	textY += lineHeight + 10.0f;
+	float valueX = x + width * 0.45f;
+	for (int i = 0; i < TEST_STEPS; i++)
+	{
+		const wchar_t *state;
+		DWORD color = g_colorScheme.DIALOG_TEXTCOLOR;
+		switch (m_testState[i])
+		{
+		case TEST_RUNNING:
+			state = (GetTickCount() / 400) % 2 ? L"Testing..." : L"Testing";
+			color = g_colorScheme.OPTION_ACTIVETEXTCOLOR;
+			break;
+		case TEST_PASSED:
+			state = L"OK";
+			color = 0xFF40E040;
+			break;
+		case TEST_FAILED:
+			state = L"Failed";
+			color = 0xFFFF5040;
+			break;
+		default:
+			state = L"-";
+			break;
+		}
+		m_pFont->DrawText(textX, textY, g_colorScheme.DIALOG_TEXTCOLOR, s_testLines[i], 0, 0.0f);
+		std::wstring shown = state;
+		if (m_testDetail[i].size() != 0 && m_testState[i] != TEST_NOT_RUN && m_testState[i] != TEST_RUNNING)
+			shown += L": " + m_testDetail[i];
+		m_pFont->DrawText(valueX, textY, color, shown.c_str(), XBFONT_TRUNCATED, x + width - 10.0f - valueX);
+		textY += lineHeight + 6.0f;
+	}
+	textY += 6.0f;
+	if (m_strTestHelp.size() != 0)
+	{
+		// (Wrapped by words over two lines at most.)
+		std::wstring help = m_strTestHelp;
+		float room = width - 28.0f;
+		for (int line = 0; line < 3 && help.size() != 0; line++)
+		{
+			size_t cut = help.size();
+			while (cut > 0 && m_pFont->GetTextWidth(help.substr(0, cut).c_str()) > room)
+			{
+				size_t space = help.rfind(L' ', cut - 1);
+				cut = space == std::wstring::npos ? cut - 1 : space;
+			}
+			if (cut == 0)
+				cut = help.size();
+			m_pFont->DrawText(textX, textY, g_colorScheme.OPTION_ACTIVETEXTCOLOR, help.substr(0, cut).c_str(), 0, 0.0f);
+			textY += lineHeight + 2.0f;
+			help = cut < help.size() ? help.substr(cut + 1) : std::wstring();
+		}
+	}
+	m_pFont->DrawText(x + width - 14.0f, y + height - 10.0f - lineHeight, g_colorScheme.DIALOG_TEXTCOLOR,
+	                  m_nTestStep >= TEST_STEPS ? L"A/B: Close" : L"B: Cancel", XBFONT_RIGHT, 0.0f);
+	return hr;
 }

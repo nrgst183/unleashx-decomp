@@ -515,6 +515,11 @@
 					<Tool Name="VCCLCompilerTool" ObjectFile="$(IntDir)/src_net_HttpProgress.obj"/>
 				</FileConfiguration>
 			</File>
+			<File RelativePath="..\src\net\NetConfig.cpp">
+				<FileConfiguration Name="Release|Xbox">
+					<Tool Name="VCCLCompilerTool" ObjectFile="$(IntDir)/src_net_NetConfig.obj"/>
+				</FileConfiguration>
+			</File>
 			<File RelativePath="..\src\net\Network.cpp">
 				<FileConfiguration Name="Release|Xbox">
 					<Tool Name="VCCLCompilerTool" ObjectFile="$(IntDir)/src_net_Network.obj"/>
@@ -538,6 +543,7 @@
 			<File RelativePath="..\src\net\FtpClient.h"/>
 			<File RelativePath="..\src\net\FtpServer.h"/>
 			<File RelativePath="..\src\net\Http.h"/>
+			<File RelativePath="..\src\net\NetConfig.h"/>
 			<File RelativePath="..\src\net\Network.h"/>
 			<File RelativePath="..\src\net\Newsfeed.h"/>
 			<File RelativePath="..\src\net\Socket.h"/>

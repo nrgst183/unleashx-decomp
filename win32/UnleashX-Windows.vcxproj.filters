@@ -348,6 +348,9 @@
     <ClCompile Include="..\src\net\HttpProgress.cpp">
       <Filter>src\net</Filter>
     </ClCompile>
+    <ClCompile Include="..\src\net\NetConfig.cpp">
+      <Filter>src\net</Filter>
+    </ClCompile>
     <ClCompile Include="..\src\net\Network.cpp">
       <Filter>src\net</Filter>
     </ClCompile>
@@ -939,6 +942,9 @@
       <Filter>src\net</Filter>
     </ClInclude>
     <ClInclude Include="..\src\net\Http.h">
+      <Filter>src\net</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\net\NetConfig.h">
       <Filter>src\net</Filter>
     </ClInclude>
     <ClInclude Include="..\src\net\Network.h">

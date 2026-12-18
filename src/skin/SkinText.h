@@ -24,6 +24,11 @@ enum
 // The current text for a source, never NULL. The pointer stays valid until
 // the source is refreshed.
 const wchar_t *GetSkinTextValue(int source);       // 0x001146ED
+// (Not in the original.) Whether the network link is up, as the sensor
+// thread last read it: XNetGetEthernetLinkStatus can block for seconds
+// (with no cable, each call), so screens ask this instead. FALSE until the
+// first reading.
+BOOL SkinLinkIsUp();
 // Forgets the cached value so it's read again.
 void InvalidateSkinText(int source);               // 0x001146A3
 // One line of the system info screen, e.g. "IP: 192.168.0.5 DHCP".

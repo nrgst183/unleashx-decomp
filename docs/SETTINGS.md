@@ -108,11 +108,90 @@ download. (Tested in xemu with a package served from the host.)
 
 | Section | Lines | Saved as |
 | --- | --- | --- |
-| | Current IP, Link Status, MAC Address | (read-only, refreshed every 2-5 s) |
-| | Enable, Type (DHCP/Static), IP Address, Subnet Mask, Gateway, DNS 1, DNS 2 | `<Network Enable Type>` and `<IP>`, `<Subnet>`, `<Gateway>`, `<DNS1>`, `<DNS2>` |
+| | Current IP, Link Status, MAC Address | (read-only, refreshed every 3 s) |
+| | Enable | `<Network Enable>` |
+| | IP Address (Automatic/Manual), DNS Servers (Automatic/Manual), IP Address, Subnet Mask, Gateway, Primary DNS, Secondary DNS | the Xbox's own settings (below); also `<IP>`, `<Subnet>`, `<Gateway>`, `<DNS1>`, `<DNS2>` |
+| PPPoE | PPPoE (On/Off), User Name, Password, Service Name | the Xbox's own settings |
+| Advanced | Host Name, Alternate MAC | the Xbox's own settings |
+| | Test Connection | (runs the test, below) |
 | FTP Server | Enable, User, Password, Port, Max. No. of User, Allow Anonymous, Min./Max. PASV Port, SYST Name, Boost Mode, Auto-Detect | `<FTP Enable>` with `<User>`, `<Password>`, `<Port>`, `<MaxUsers>`, `<AllowAnon>`, `<MinPASVPort>`, `<MaxPASVPort>`, `<SYST>`, `<Boost>`; `<Network><AutoDetect>` |
 | FTP Client | Min. Port, Max. Port, Detect Peers | `<FTPClient MinPort MaxPort DetectPeer>` |
 | HTTP Connection | Enable Proxy, Proxy, Port | `<HTTP UseProxy Proxy Port>` |
+
+### The Xbox's network settings
+
+(Changed, as the MS dashboard's network settings, `src/net/NetConfig.cpp`.)
+The original had one Type, DHCP or Static, for the address and the DNS
+servers together. It kept it in Config.xml and wrote it over the Xbox's own
+settings at every start. With DHCP, that cleared DNS servers set by hand,
+such as an Xbox Live service's (Insignia's). It also saved without the
+signature the MS network library checks, so the MS dashboard and the games
+wiped what it saved.
+
+Now the page edits the Xbox's own settings, as the MS dashboard does. These
+are the config area's V2 block (`XNetConfigParams`):
+
+* **IP Address** and **DNS Servers:** each Automatic (DHCP) or Manual. The
+  address lines show what's set when Manual, and what's in use when
+  Automatic. What's in use comes from the DHCP lease XNet keeps in the
+  block: +0x160 the address, +0x164 the subnet mask, +0x16C the gateways,
+  +0x17C the DNS servers. RXDK's `XNetGetConfigStatus` doesn't report them.
+  The skin's Subnet, Gateway and DNS texts use the lease too; the original
+  showed 0.0.0.0 for them with DHCP. Switching one to Manual with nothing set fills in what's in
+  use.
+* **PPPoE:** user name, password (shown as stars) and service name.
+* **Host Name** (sent with DHCP) and an **Alternate MAC** address (12 hex
+  digits; empty for none).
+
+The layout and the rules were read from the MS online dashboard (5960):
+
+| Offset | Field |
+|---|---|
+| +0x40 (WORD) | flags: 1 alternate MAC, 2 PPPoE, 4 address by hand, 8 DNS by hand |
+| +0x42 | the alternate MAC |
+| +0x48 / +0x4C / +0x50 | IP address, subnet mask, gateway |
+| +0x54 / +0x58 | primary and secondary DNS |
+| +0x5C | host name (40 bytes) |
+| +0x84 | PPPoE user name (64 bytes) |
+| +0xC4 | PPPoE password (64 bytes) |
+| +0x12C | PPPoE service name (40 bytes) |
+
+Saving signs the block: an HMAC-SHA1 keyed with `XboxHDKey` over
++0x3C..+0x1EB followed by `'XBV2'`, stored at +0x28. RXDK's network library
+doesn't sign, so it's done here. This was checked against a block the MS
+dashboard wrote.
+
+Saved settings are what the MS dashboard and the games use. This dash's own
+network stack (RXDK's XNet, an early 2002 version) only reads the older V1
+fields (+0x14 address, +0x18 subnet mask, +0x1C gateway, +0x20 and +0x24
+DNS servers), and uses DNS servers set there only with a fixed address. So
+within this dash, DNS servers set by hand with an automatic address
+(Insignia's usual setup) aren't used; `XNetConfig` passes the block on, but
+that part has no effect. Config.xml's
+`<Network Type>` becomes `Xbox`, which means: leave the Xbox's settings
+alone at startup. The new default Config.xml has it.
+
+An old Config.xml with `DHCP` or `Static` is still applied at startup, but
+`DHCP` now only makes the address automatic and keeps DNS servers set by
+hand. Either way it saves with the signature.
+
+### Test Connection
+
+The test runs the first three lines of the MS online dashboard's network
+status, one at a time. The first failure says what to do. (The fourth, the
+machine signing in to Xbox Live, needs an Xbox Live client this dash
+doesn't have yet.)
+
+* **Cable:** the link.
+* **IP Settings:** the page's settings are saved and applied, then
+  `XNetGetConfigStatus` is polled until done (30 s at most).
+* **DNS:** Xbox Live's sign-in server, `macs.xbox.com`, is looked up with
+  the Xbox's DNS servers. If it isn't found, the fix is an Xbox Live
+  service's DNS servers. The MS dashboard learns this from the sign-in
+  instead.
+
+B cancels the test; A or B closes it when it's done. The page stays
+changed, so leaving it still offers to save the rest.
 
 Addresses use the IP address editor, the rest the keyboard. Ranges: FTP port
 1-65535, users 1-10, PASV ports 1024-65535, proxy port 1-65535. Boost mode

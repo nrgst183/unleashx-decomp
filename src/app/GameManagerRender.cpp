@@ -19,6 +19,7 @@
 #include "../system/SystemInfo.h"
 #include "../ui/Language.h"
 #include "../ui/StringIds.h"
+#include "../ui/VirtualKeyboard.h"
 #include "Screens.h"
 
 // The selected icon's pulsing frame.
@@ -378,12 +379,17 @@ void CGameManager::DrawInfoPanel(float x, float y)
 	else
 	{
 		// The save: name, size, blocks, folder.
+		// (Change, as the MS dashboard: the save's date (a soundtrack's
+		// songs and length) in place of the KB, as the blocks are what the
+		// Xbox counts; and downloaded content says so in place of its
+		// folder's name. An Xbox Live account has no date: its kind.)
 		m_pFont->DrawText(textX, textY, g_colorScheme.DIALOG_TEXTCOLOR, save->m_pszTitle, flags, width);
 		textY = LineHeight(m_pFont) + step + textY;
-		m_pFont->DrawText(textX, textY, g_colorScheme.DIALOG_TEXTCOLOR, save->m_szSize, flags, width);
+		m_pFont->DrawText(textX, textY, g_colorScheme.DIALOG_TEXTCOLOR,
+		                  save->m_szDate[0] != 0 ? save->m_szDate : save->m_szSize, flags, width);
 		textY = LineHeight(m_pFont) + step + textY;
 		m_pFont->DrawText(textX, textY, g_colorScheme.DIALOG_TEXTCOLOR, save->m_szBlocks, flags, width);
-		last = save->m_szFolder;
+		last = save->m_bContent ? L"Downloaded content" : save->m_szFolder;
 	}
 	textY = LineHeight(m_pFont) + step + textY;
 	m_pFont->DrawText(textX, textY, g_colorScheme.DIALOG_TEXTCOLOR, last, flags, width);
@@ -563,6 +569,8 @@ HRESULT CGameManager::Render()
 			m_menu.Render();
 		}
 	}
+	if (m_bKeyboardOpen)
+		g_virtualKeyboard.Render();   // (not in the original: renaming a soundtrack)
 	if (m_bMessageShown)
 		m_pMessageBox->Render();
 	return S_OK;

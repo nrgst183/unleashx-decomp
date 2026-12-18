@@ -375,6 +375,9 @@
     <ClCompile Include="..\src\net\HttpProgress.cpp">
       <ObjectFileName>$(IntDir)src_net_HttpProgress.obj</ObjectFileName>
     </ClCompile>
+    <ClCompile Include="..\src\net\NetConfig.cpp">
+      <ObjectFileName>$(IntDir)src_net_NetConfig.obj</ObjectFileName>
+    </ClCompile>
     <ClCompile Include="..\src\net\Network.cpp">
       <ObjectFileName>$(IntDir)src_net_Network.obj</ObjectFileName>
     </ClCompile>
@@ -1120,6 +1123,7 @@
     <ClInclude Include="..\src\net\FtpClient.h" />
     <ClInclude Include="..\src\net\FtpServer.h" />
     <ClInclude Include="..\src\net\Http.h" />
+    <ClInclude Include="..\src\net\NetConfig.h" />
     <ClInclude Include="..\src\net\Network.h" />
     <ClInclude Include="..\src\net\Newsfeed.h" />
     <ClInclude Include="..\src\net\Socket.h" />

@@ -74,6 +74,7 @@ CAppSettings::CAppSettings()
 	m_bUsePasscode = FALSE;
 	m_network.m_bEnable = TRUE;
 	m_network.m_bDHCP = FALSE;
+	m_network.m_bUseXbox = FALSE;
 	m_network.m_strIP.clear();
 	m_network.m_bAutoDetect = FALSE;
 	m_network.m_strSubnet.clear();

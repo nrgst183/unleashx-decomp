@@ -1,0 +1,27 @@
+# The game saves screen's soundtracks row, the replace question and the
+# Copy To menu's free blocks
+# (tools/xemu_test.py tests/xemu/gamesaves_more.txt --mu --keep).
+wait 5000
+format H
+soundtrack 3 Test Mix
+soundtrack 1 Another One
+gamesaves
+savelist
+# Rename the first soundtrack, then delete the second.
+saveselect hd music 0
+rename Renamed Mix
+savelist
+savedelete hd music 1
+savelist
+# Halo 2's newest save onto the memory unit twice: the second time asks
+# first, and only replaces it after a Yes.
+savecopy hd 4d530064 0 1
+savelist
+savecopy hd 4d530064 0 1
+savecopy hd 4d530064 0 1 yes
+savelist
+ls F:\4d530064
+# Where it can go, with each destination's free blocks.
+saveselect hd 4d530064 0
+copymenu
+end

@@ -107,7 +107,11 @@ keyed by path.
   height is the share of the rows shown, its place the first of them.)
 - **Info panel (left):** for a game, the name, "n Saves, n Contents", the
   size in KB and blocks, and the folder. For a selected save, its name,
-  size, blocks and folder. The last line is "Hard disk" or "Mem Unit".
+  date, blocks and folder. The last line is "Hard disk" or "Mem Unit".
+  (Change, as the MS dashboard's: the save's date where the original had
+  its size in KB, as blocks are what the Xbox counts. Downloaded content
+  says "Downloaded content" where a save has its folder; a soundtrack has
+  its songs and length where a save has its date.)
 - **Button hint:** (Removed: the list keeps itself current.) The original
   wrote "J Reload Game Saves" (J: Black in the XboxDings font) across the
   bottom of the screen, after an empty space as wide as "Download Game
@@ -131,7 +135,7 @@ now uses its own axis' scale.
 | L / R triggers | Previous / next game, leaving the grid |
 | Right | Into the grid (first save), then the next save in the row |
 | Left | Previous save; from the first column, back to the game |
-| A / Start | The "Select" menu: Copy (only on a save), Delete |
+| A / Start | The "Select" menu: Copy (only on a save), Delete, Rename (only on a soundtrack) |
 | Black | Read the list again (it keeps itself current anyway; the original rescanned from scratch) |
 | B / Back | Close |
 
@@ -146,6 +150,12 @@ As a quirk, "Action Complete" also plays on the first input after a scan.
 - memory units 1A to 4B (`H:` to `O:`) that are inserted, except the one
   the game is on.
 
+(Change, as the MS dashboard: each target shows its free blocks, "(503
+blocks free)", or "(50,000+ blocks free)" past that, and a target the save
+doesn't fit is greyed out (the blocks needed, below). With targets that
+are all too small, `MSG_GAMESSAVES_BAD_DEST` shows instead of the menu.
+`CGameManager::OpenCopyMenu`.)
+
 With no targets you get `MSG_GAMESAVES_INSERT_MU`. Content can't be copied
 (`MSG_GAMESAVES_CONTENT`).
 
@@ -154,18 +164,24 @@ With no targets you get `MSG_GAMESAVES_INSERT_MU`. Content can't be copied
 1. A save can be copied only when its `SaveMeta.xbx` has a `Name=` and no
    `NoCopy=` other than 0, and its game isn't a "Broken Game"; otherwise
    "This saved game can't be copied."
-2. The space needed is the save's blocks, plus the blocks of whichever of
+2. (Not in the original, as the MS dashboard.) When the destination
+   already has a save of the same folder, it asks "A saved game of the same
+   name is already there. Replace it?" (No selected); after a Yes that save
+   is deleted first and the copy takes its place. The original copied over
+   it, mixing the two saves' files.
+3. The space needed is the save's blocks, plus the blocks of whichever of
    the game's `TitleMeta.xbx`, `TitleImage.xbx` and `SaveImage.xbx` the
-   destination lacks, plus one for the game's folder if it's new. Not
+   destination lacks, plus one for the game's folder if it's new, less the
+   blocks of a save it replaces. Not
    enough free gives `MSG_GAMESSAVES_BAD_DEST`. (The original wanted a
    memory unit to have over 1 MB free, `MSG_GAMESAVES_NO_DEST`, and then
    compared the save's size in KB with the free bytes.)
-3. Those three files are copied to the game's folder there (`<unit>:\<title
+4. Those three files are copied to the game's folder there (`<unit>:\<title
    id>\` on a memory unit, `E:\UDATA\<title id>\` on the hard disk) when it
    lacks them; the destination's own are kept. (The original copied every
    file in the game's folder.)
-4. The save folder is copied with the file operations thread.
-5. When it's done, the lists are read again, so the copy shows on its
+5. The save folder is copied with the file operations thread.
+6. When it's done, the lists are read again, so the copy shows on its
    drive. (Not in the original.)
 
 If the copy fails, `MSG_GAMESAVES_COPY_ERROR` shows the file and error code.
@@ -202,6 +218,26 @@ The result is `MSG_GAMESAVES_DELETE_SUCCESS` or `MSG_GAMESAVES_DELETE_ERROR`.
 On success, a deleted game leaves the list (and is freed; the original
 leaked it); after a save is deleted its game is read again, so its counts
 and blocks are current (the original only took the save out of the list).
+
+## Soundtracks
+
+(Not in the original.) After the hard disk's games comes a "Soundtracks"
+row: the soundtracks ripped to the hard disk (the MS dashboard's music
+collection, `E:\TDATA\fffe0000\music\ST.DB`, listed with
+`XFindFirstSoundtrack`). Each soundtrack is an item: its name, songs and
+length, and the blocks of its folder (`music\<id>`, its songs' WMA files).
+The row's total is all of them.
+
+- **Rename** (Select, Rename, on a soundtrack): the keyboard, with the
+  name (up to 31 characters).
+- **Delete**: one soundtrack (on it), or all of them (on the row), with
+  their songs. Asks first. A soundtrack the music player is playing is
+  stopped first.
+- Soundtracks can't be copied: they only live on the hard disk.
+
+The edits are the music player's own (`src/audio/SoundtrackDB.cpp`). The
+list keeps current as the rest does (`ST.DB` is in the signature), but the
+music player's own list of soundtracks is read when it starts.
 
 ## Xbox Live accounts
 
@@ -250,6 +286,9 @@ slot A. `tests/xemu/gamesaves.txt` lists the hard disk's games and saves,
 and a whole game, `tests/xemu/gamesaves_refresh.txt` makes saves behind the
 screen's back and checks they show up with the selection kept, and `tests/xemu/liveaccounts.txt` makes up Xbox Live
 accounts on the hard disk (on the test's copy of it), lists, copies and
-deletes them. The test commands (`gamesaves`, `savelist`, `saveselect`,
-`savecopy`, `savedelete`, `liveaccounts`, `liveadd`, `livecopy`, `format`,
-`drives`, `ls`) are described in `src/app/TestScript.cpp`.
+deletes them. `tests/xemu/gamesaves_more.txt` makes up soundtracks, renames
+and deletes them, copies a save onto one of the same folder (the question,
+then Yes), and lists the Copy To menu's targets. The test commands
+(`gamesaves`, `savelist`, `saveselect`, `savecopy`, `savedelete`,
+`copymenu`, `soundtrack`, `rename`, `liveaccounts`, `liveadd`, `livecopy`,
+`format`, `drives`, `ls`) are described in `src/app/TestScript.cpp`.

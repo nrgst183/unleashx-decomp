@@ -286,8 +286,10 @@ unsigned __stdcall NetworkThread(void *)
 				// the cable is in: start the network
 				started = TRUE;
 				SNetworkSettings &net = settings->m_network;
-				ApplyNetworkConfig(net.m_bDHCP, net.m_strIP.c_str(), net.m_strSubnet.c_str(),
-				                   net.m_strGateway.c_str(), net.m_strDNS1.c_str(), net.m_strDNS2.c_str());
+				// (Not with Type="Xbox": the Xbox's settings as they are.)
+				if (!net.m_bUseXbox)
+					ApplyNetworkConfig(net.m_bDHCP, net.m_strIP.c_str(), net.m_strSubnet.c_str(),
+					                   net.m_strGateway.c_str(), net.m_strDNS1.c_str(), net.m_strDNS2.c_str());
 				StartNetwork(0);
 				Sleep(5);
 				while (!IsNetworkReady())

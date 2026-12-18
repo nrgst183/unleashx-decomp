@@ -11,10 +11,12 @@
 
 #include "../audio/Sound.h"
 #include "../audio/SoundEffects.h"
+#include "../audio/MusicManager.h"
 #include "../audio/SoundtrackDB.h"
 #include "../common/FileUtil.h"
 #include "../common/StrUtil.h"
 #include "../input/Gamepad.h"
+#include "../musicplayer/TrackOptions.h"
 #include "../net/Http.h"
 #include "../render/Draw.h"
 #include "../render/Fonts.h"
@@ -26,6 +28,7 @@
 #include "../system/SystemInfo.h"
 #include "../ui/Language.h"
 #include "../ui/StringIds.h"
+#include "../ui/VirtualKeyboard.h"
 #include "Screens.h"
 
 // The text after the '=' of a "Key=Value" line, up to the line's end.
@@ -1436,7 +1439,16 @@ void CGameManager::CopySave(SGameEntry *game, CGameSaveItem *save, int destinati
 void CGameManager::AskDelete(SGameEntry *game)
 {
 	std::string text;
-	if (game->liveAccounts)
+	if (game->soundtracks)
+	{
+		// (Not in the original.) A soundtrack, or all of them.
+		if (m_bInSaves && m_nSave < (int)game->saves.size())
+			StrFormat(text, "Delete the soundtrack %s? Its songs are deleted too.",
+			          StrFromWide(game->saves[m_nSave]->m_pszTitle).c_str());
+		else
+			StrFormat(text, "Delete all %u soundtracks and their songs?", (unsigned)game->saves.size());
+	}
+	else if (game->liveAccounts)
 	{
 		// (Not in the original.) An account, or the drive's whole row.
 		std::string where = game->onMemoryUnit ? "this memory unit" : "the Xbox hard disk";
@@ -1646,6 +1658,128 @@ void CGameManager::DeleteLiveAccounts(SGameEntry *game)
 	RequestRefresh();
 }
 
+// ---- Soundtracks (not in the original) ---------------------------------------
+//
+// The hard disk's soundtracks (the MS dashboard's music collection, ST.DB)
+// as a row after its games: each soundtrack with its songs, length and
+// blocks. One, or the whole row, can be deleted, and one renamed; they
+// can't be copied (soundtracks live only on the hard disk). The edits are
+// the music player's (SoundtrackDB.cpp).
+void CGameManager::AddSoundtracksRow(std::vector<SGameEntry *> &games)
+{
+	XSOUNDTRACK_DATA data;
+	memset(&data, 0, sizeof(data));
+	HANDLE find = XFindFirstSoundtrack(&data);
+	if (find == INVALID_HANDLE_VALUE)
+		return;
+	SGameEntry *row = new SGameEntry(SOUNDTRACK_MUSIC_DIR, L"Soundtracks", FALSE, "");
+	if (row == NULL)
+	{
+		XFindClose(find);
+		return;
+	}
+	row->soundtracks = TRUE;
+	do
+	{
+		CGameSaveItem *item = new CGameSaveItem(data);
+		if (item != NULL)
+			row->saves.push_back(item);
+	} while (XFindNextSoundtrack(find, &data));
+	XFindClose(find);
+	if (row->saves.size() == 0)
+	{
+		delete row;
+		return;
+	}
+	row->blocks = 0;
+	for (size_t i = 0; i < row->saves.size(); i++)
+		row->blocks += row->saves[i]->m_dwBlocks;
+	row->sizeKB = (float)(UINT)(row->blocks << 4);
+	FormatDoubleW(row->sizeText, 2, TRUE, row->sizeKB);
+	FormatIntW(row->blocksText, (int)row->blocks);
+	wcscat(row->sizeText, L" KB");
+	wcscat(row->blocksText, L" Blocks");
+	row->saveCount = (UINT)row->saves.size();
+	swprintf(row->countText, 44, row->saves.size() == 1 ? L"%u Soundtrack" : L"%u Soundtracks",
+	         (unsigned)row->saves.size());
+	wcscpy(row->folderName, L"Music");
+	row->imagesLoaded = TRUE;   // (the default picture)
+	games.push_back(row);
+}
+
+// (A soundtrack being played is stopped first: its song file is open.)
+static void StopSoundtrack(DWORD soundtrackId)
+{
+	if (g_pMusicManager != NULL && g_pMusicManager->m_pSoundtrack != NULL &&
+	    !g_pMusicManager->m_pSoundtrack->isFolder && g_pMusicManager->m_pSoundtrack->soundtrackId == soundtrackId &&
+	    g_pMusicManager->IsPlaying())
+		g_pMusicManager->Stop();
+}
+
+void CGameManager::DeleteSoundtracks(SGameEntry *game)
+{
+	BOOL ok = OpenSoundtrackDB();
+	DWORD error = ok ? 0 : GetLastError();
+	for (size_t i = 0; ok && i < game->saves.size(); i++)
+	{
+		if (m_bInSaves && (int)i != m_nSave)
+			continue;
+		CGameSaveItem *item = game->saves[i];
+		if (item == NULL || !item->m_bSoundtrack)
+			continue;
+		StopSoundtrack(item->m_dwSoundtrack);
+		if (!DeleteSoundtrack(item->m_dwSoundtrack))
+		{
+			error = GetLastError();
+			ok = FALSE;
+		}
+	}
+	CloseSoundtrackDB();
+	PlaySound(m_pSoundSelect);
+	m_bInSaves = FALSE;
+	m_nSave = 0;
+	if (!ok)
+	{
+		std::string text;
+		StrFormat(text, "The soundtrack couldn't be deleted (error %lu).", (unsigned long)error);
+		ShowMessage(text.c_str(), GetString(STR_ERROR), MSGBOX_BUTTONS_OK);
+	}
+	RequestRefresh();
+}
+
+void CGameManager::AskRenameSoundtrack(SGameEntry *game)
+{
+	if (!game->soundtracks || !m_bInSaves || m_nSave >= (int)game->saves.size())
+		return;
+	CGameSaveItem *item = game->saves[m_nSave];
+	// The name without the quotes around it.
+	std::wstring name = item->m_pszTitle;
+	if (name.size() >= 2 && name[0] == L'"' && name[name.size() - 1] == L'"')
+		name = name.substr(1, name.size() - 2);
+	OpenTrackKeyboard(L"Rename Soundtrack", name.c_str(), FALSE, SOUNDTRACK_NAME_LENGTH - 1, 0, &m_bKeyboardOpen);
+	PlaySound(m_pSoundSelect);
+}
+
+void CGameManager::RenameSelectedSoundtrack(const wchar_t *name)
+{
+	SGameEntry *game = m_games.size() != 0 ? m_games[m_nGame] : NULL;
+	if (game == NULL || !game->soundtracks || !m_bInSaves || m_nSave >= (int)game->saves.size() || name == NULL ||
+	    name[0] == 0)
+		return;
+	CGameSaveItem *item = game->saves[m_nSave];
+	BOOL ok = OpenSoundtrackDB() && RenameSoundtrack(item->m_dwSoundtrack, name);
+	DWORD error = ok ? 0 : GetLastError();
+	CloseSoundtrackDB();
+	PlaySound(m_pSoundSelect);
+	if (!ok)
+	{
+		std::string text;
+		StrFormat(text, "The soundtrack couldn't be renamed (error %lu).", (unsigned long)error);
+		ShowMessage(text.c_str(), GetString(STR_ERROR), MSGBOX_BUTTONS_OK);
+	}
+	RequestRefresh();
+}
+
 BOOL CGameManager::DeleteAndWait(const char *path)
 {
 	g_bOperationFailed = FALSE;
@@ -1676,6 +1810,11 @@ void CGameManager::DeleteSelected()
 	if (game->liveAccounts)
 	{
 		DeleteLiveAccounts(game);
+		return;
+	}
+	if (game->soundtracks)
+	{
+		DeleteSoundtracks(game);
 		return;
 	}
 	std::string text;

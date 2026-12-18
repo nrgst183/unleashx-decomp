@@ -236,6 +236,22 @@ stack is printed and the run counts as a hang. Needs RXDK (for `xdvdfs` and
 the LLVM tools) and Pillow. The script does nothing unless the dash boots
 from a disc that has `uxtest\script.txt`.
 
+Other options:
+
+* `--hd` / `--1080i`: an HDTV pack, with 720p (or 1080i) allowed.
+* `--mu`: a blank memory unit in controller 1's slot A.
+* `--net`: a network through this PC's connection (xemu's NAT), with the
+  dash's FTP server at this PC's port 2122.
+* `--show`: leave xemu's window on the screen. By default it's moved off
+  the screen (minimizing or resizing xemu while a game runs crashes it), and
+  xemu is always muted (SDL's dummy audio driver). Off the screen it draws
+  nothing to capture, so the hang screenshot brings it back for a moment;
+  for screenshots while it runs, use `--show`.
+
+xemu runs from one fixed copy (`%LOCALAPPDATA%\uxtest_xemu`, since xemu can't
+run from a path with a space). So with `--net`, Windows' firewall asks about
+it once, not on every run.
+
 ## Running it
 
 **xemu**: set the disc image as the DVD (Machine → Load Disc) and boot. xemu

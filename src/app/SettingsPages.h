@@ -6,6 +6,9 @@
 // is closed, or the base class used the input), S_OK otherwise.
 #pragma once
 
+#include <cstring>
+
+#include "../net/XNet.h"
 #include "../settings/AppSettings.h"
 #include "../xml/XmlDocument.h"
 #include "SettingsBase.h"
@@ -272,12 +275,27 @@ public:
 		ITEM_LINK_STATUS,
 		ITEM_MAC_ADDRESS,
 		ITEM_ENABLE,            // <Network Enable>
-		ITEM_TYPE,              // DHCP / Static
+		// (Changed, as the MS dashboard's network settings: the Xbox's own
+		// settings (src/net/NetConfig.h), the address and the DNS servers
+		// each Automatic or Manual. The original had DHCP / Static for both.)
+		ITEM_TYPE,              // IP Address: Automatic / Manual
+		ITEM_DNS_MODE,          // DNS Servers: Automatic / Manual (not in the original)
 		ITEM_IP,                // IP address pop-up for these five
 		ITEM_SUBNET,
 		ITEM_GATEWAY,
 		ITEM_DNS1,
 		ITEM_DNS2,
+		// (Not in the original: PPPoE, the host name, the alternate MAC
+		// address and the connection test, as the MS dashboard's.)
+		ITEM_PPPOE_HEADER,
+		ITEM_PPPOE,             // On / Off
+		ITEM_PPPOE_USER,
+		ITEM_PPPOE_PASSWORD,
+		ITEM_PPPOE_SERVICE,
+		ITEM_ADVANCED_HEADER,
+		ITEM_HOST_NAME,
+		ITEM_ALT_MAC,
+		ITEM_TEST,              // Test Connection
 		ITEM_FTP_HEADER,
 		ITEM_FTP_ENABLE,
 		ITEM_FTP_USER,          // keyboard for user ... SYST
@@ -304,7 +322,12 @@ public:
 		ITEM_EXIT,
 	};
 
-	CNetworkSetting() {}                                      // 0x000C1B2E
+	CNetworkSetting() : m_bTesting(FALSE), m_nTestStep(0), m_dwTestStart(0), m_bTestStepStarted(FALSE)   // 0x000C1B2E
+	{
+		memset(&m_config, 0, sizeof(m_config));
+		for (int i = 0; i < TEST_STEPS; i++)
+			m_testState[i] = TEST_NOT_RUN;
+	}
 	virtual ~CNetworkSetting();                               // 0x000C1B1A
 	virtual HRESULT Init(CXBFont *font);                      // 0x000CF410
 	virtual HRESULT HandleInput(int *action, SGamepadState **pad);   // 0x000CEC23
@@ -316,6 +339,30 @@ public:
 	// Shows the address settings (FALSE) or the configuration in use
 	// (TRUE) in the IP ... DNS 2 lines. (this in esi)
 	void ShowAddresses(BOOL current);                         // 0x000C0107
+	// (Not in the original.) The connection test drawn over the page.
+	virtual HRESULT Render();
+
+	// (Not in the original.) The Xbox's network settings, as the lines show
+	// them; saved (signed) and applied.
+	void ConfigFromItems(XNetConfigParams *config);
+	BOOL SaveXboxSettings();
+	// The connection test (as the MS online dashboard's network status):
+	// the cable, the IP settings applied, DNS (Xbox Live's sign-in server
+	// found). One step a frame.
+	void StartTest();
+	void UpdateTest();
+	enum { TEST_CABLE, TEST_IP, TEST_DNS, TEST_STEPS };
+	enum { TEST_NOT_RUN, TEST_RUNNING, TEST_PASSED, TEST_FAILED };
+
+	XNetConfigParams m_config;          // the Xbox's settings when the page opened
+	std::string m_strPppoePassword;     // (the line shows stars)
+	BOOL m_bTesting;
+	int m_nTestStep;
+	int m_testState[TEST_STEPS];
+	std::wstring m_testDetail[TEST_STEPS];
+	std::wstring m_strTestHelp;
+	DWORD m_dwTestStart;                // the step's start
+	BOOL m_bTestStepStarted;
 };
 
 // Checks a value typed on the Network page for the line index. On failure

@@ -20,7 +20,11 @@ Options:
   --config PATH    the xemu.toml with your BIOS, MCPX, EEPROM and disk
   --hd             720p: an HDTV AV pack and 480p/720p/widescreen allowed
   --1080i          as --hd, with 1080i allowed too (the dash picks it over 720p)
+  --net            a network (xemu's NAT, through this PC's connection), the
+                   FTP server at this PC's port 2122
   --mu             a blank, formatted memory unit in controller 1's slot A
+  --show           leave xemu's window on the screen (by default it's moved
+                   off it, and xemu is muted either way)
                    (its image is mu.bin in the work folder; fatx.py reads it)
   --timeout SEC    the whole run (300)
   --stall SEC      no progress for this long counts as a hang (40)
@@ -42,6 +46,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -320,33 +325,94 @@ def screenshot(pid, path):
     if not found:
         return False
     hwnd = found[0]
-    r = wt.RECT()
-    user32.GetClientRect(hwnd, ctypes.byref(r))
-    w, h = r.right, r.bottom
-    if w <= 0 or h <= 0:
-        return False
-    hdc = user32.GetDC(hwnd)
-    mem = gdi32.CreateCompatibleDC(hdc)
-    bmp = gdi32.CreateCompatibleBitmap(hdc, w, h)
-    gdi32.SelectObject(mem, bmp)
-    user32.PrintWindow(hwnd, mem, 3)
-    header = struct.pack('<IiiHHIIiiII', 40, w, -h, 1, 32, 0, 0, 0, 0, 0, 0)
-    buf = ctypes.create_string_buffer(w * h * 4)
-    gdi32.GetDIBits(mem, bmp, 0, h, buf, ctypes.create_string_buffer(header, 44), 0)
-    Image.frombuffer('RGBA', (w, h), buf, 'raw', 'BGRA', 0, 1).convert('RGB').save(path)
-    gdi32.DeleteObject(bmp)
-    gdi32.DeleteDC(mem)
-    user32.ReleaseDC(hwnd, hdc)
-    return True
+    # Off the screen (keep_offscreen), the window draws nothing to capture:
+    # brought back for a moment, under the other windows and without the
+    # focus, then put back.
+    outer = wt.RECT()
+    user32.GetWindowRect(hwnd, ctypes.byref(outer))
+    away = outer.left <= -10000
+    if away:
+        user32.SetWindowPos(hwnd, 1, 0, 0, 0, 0, 0x1 | 0x10)   # HWND_BOTTOM, SWP_NOSIZE | SWP_NOACTIVATE
+        time.sleep(0.6)
+    try:
+        r = wt.RECT()
+        user32.GetClientRect(hwnd, ctypes.byref(r))
+        w, h = r.right, r.bottom
+        if w <= 0 or h <= 0:
+            return False
+        hdc = user32.GetDC(hwnd)
+        mem = gdi32.CreateCompatibleDC(hdc)
+        bmp = gdi32.CreateCompatibleBitmap(hdc, w, h)
+        gdi32.SelectObject(mem, bmp)
+        user32.PrintWindow(hwnd, mem, 3)
+        header = struct.pack('<IiiHHIIiiII', 40, w, -h, 1, 32, 0, 0, 0, 0, 0, 0)
+        buf = ctypes.create_string_buffer(w * h * 4)
+        gdi32.GetDIBits(mem, bmp, 0, h, buf, ctypes.create_string_buffer(header, 44), 0)
+        Image.frombuffer('RGBA', (w, h), buf, 'raw', 'BGRA', 0, 1).convert('RGB').save(path)
+        gdi32.DeleteObject(bmp)
+        gdi32.DeleteDC(mem)
+        user32.ReleaseDC(hwnd, hdc)
+        return True
+    finally:
+        if away:
+            user32.SetWindowPos(hwnd, 0, outer.left, outer.top, 0, 0, 0x1 | 0x4 | 0x10)
+
+
+def keep_offscreen(proc, seconds=40):
+    """Out of the way (xemu can't be minimized: that, or a resize, crashes it
+    while a game runs): its window moved off the screen, at its own size,
+    whenever it shows up on it during the first seconds (xemu places it
+    again as it starts). (A screenshot brings it back for a moment.)"""
+    import ctypes.wintypes as wt
+    user32 = ctypes.WinDLL('user32')
+    SWP_NOSIZE, SWP_NOZORDER, SWP_NOACTIVATE = 0x1, 0x4, 0x10
+    end = time.time() + seconds
+    while time.time() < end and proc.poll() is None:
+        found = []
+
+        @ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+        def each(h, _):
+            p = wt.DWORD()
+            user32.GetWindowThreadProcessId(h, ctypes.byref(p))
+            if p.value == proc.pid and user32.IsWindowVisible(h):
+                found.append(h)
+            return True
+        user32.EnumWindows(each, 0)
+        for hwnd in found:
+            r = wt.RECT()
+            user32.GetWindowRect(hwnd, ctypes.byref(r))
+            if r.left > -10000:
+                user32.SetWindowPos(hwnd, 0, -20000, -20000, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
+        time.sleep(0.25)
 
 
 # ---- the run -----------------------------------------------------------------------
+
+def stable_xemu(xemu):
+    """xemu.exe copied to one fixed folder without spaces (xemu can't run
+    from a path with a space), reused while the source is unchanged. One
+    place, so Windows' firewall asks about it once (--net), not on every
+    run."""
+    folder = os.path.join(os.environ.get('LOCALAPPDATA', tempfile.gettempdir()), 'uxtest_xemu')
+    os.makedirs(folder, exist_ok=True)
+    target = os.path.join(folder, 'xemu.exe')
+    source = os.stat(xemu)
+    if (not os.path.exists(target) or os.path.getsize(target) != source.st_size
+            or int(os.path.getmtime(target)) != int(source.st_mtime)):
+        try:
+            shutil.copy2(xemu, target)
+        except OSError:
+            pass   # (in use by another run: that one is the same xemu)
+    return target
+
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('script', nargs='?', default=os.path.join(ROOT, 'tests', 'xemu', 'basic.txt'))
     ap.add_argument('--xbe')
     ap.add_argument('--xemu')
+    ap.add_argument('--show', action='store_true', help='leave the xemu window on the screen')
+    ap.add_argument('--net', action='store_true', help="a network (xemu's NAT)")
     ap.add_argument('--config', default=os.path.join(os.environ.get('APPDATA', ''), 'xemu', 'xemu', 'xemu.toml'))
     ap.add_argument('--hd', action='store_true')
     ap.add_argument('--1080i', dest='hd1080', action='store_true')
@@ -393,15 +459,19 @@ def main():
         args.hd = args.hd or args.hd1080
         if args.hd:
             eeprom_allow_hd(files['eeprom_path'], args.hd1080)
-        shutil.copy(xemu, os.path.join(work, 'xemu.exe'))
+        runner = stable_xemu(xemu)
         config = os.path.join(work, 'xemu.toml')
         with open(config, 'w') as f:
             f.write("[general]\nshow_welcome = false\n\n[display.ui]\naspect_ratio = 'native'\n\n"
-                    "[net]\nenable = false\n\n[sys]\nmem_limit = '64'\n%s\n[sys.files]\n"
-                    % ("avpack = 'hdtv'\n" if args.hd else ''))
+                    "[net]\nenable = %s\n\n[sys]\nmem_limit = '64'\n%s\n[sys.files]\n"
+                    % ('true' if args.net else 'false', "avpack = 'hdtv'\n" if args.hd else ''))
             for key, value in files.items():
                 f.write("%s = '%s'\n" % (key, value))
             f.write("dvd_path = '%s'\n" % iso)
+            if args.net:
+                # (The FTP server: guest port 21 at host port 2122, for
+                # tools/xemu_ftp.py --port 2122.)
+                f.write("\n[net.nat]\nforward_ports = [ { host = 2122, guest = 21 } ]\n")
             if args.mu:
                 mu = os.path.join(work, 'mu.bin')
                 make_memory_unit(mu)
@@ -412,9 +482,13 @@ def main():
         si.dwFlags = 1          # STARTF_USESHOWWINDOW
         si.wShowWindow = 4      # SW_SHOWNOACTIVATE (minimizing xemu crashes it)
         log = open(os.path.join(work, 'xemu.log'), 'w')
-        proc = subprocess.Popen([os.path.join(work, 'xemu.exe'), '-config_path', config, '-dvd_path', iso, '-s'],
-                                cwd=work, startupinfo=si, stdout=log, stderr=subprocess.STDOUT,
+        # Muted: SDL's dummy audio driver.
+        env = dict(os.environ, SDL_AUDIODRIVER='dummy')
+        proc = subprocess.Popen([runner, '-config_path', config, '-dvd_path', iso, '-s'],
+                                cwd=work, startupinfo=si, stdout=log, stderr=subprocess.STDOUT, env=env,
                                 creationflags=0x00004000)   # BELOW_NORMAL: xemu is heavy
+        if not args.show:
+            threading.Thread(target=keep_offscreen, args=(proc,), daemon=True).start()
         args.profile_lines = None
         verdict, stack = watch(proc, sym, exe, lo, hi, args, work)
         if proc.poll() is None:

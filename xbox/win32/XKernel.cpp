@@ -51,6 +51,12 @@ STRING HalDiskModelNumber = {16, 17, (PCHAR) "UnleashX Windows"};
 XBOX_KRNL_VERSION XboxKrnlVersion = {1, 0, 5838, 1};
 XBOX_HARDWARE_INFO XboxHardwareInfo = {0x00000020, 0xD2, 0xD2, {0, 0}};
 BYTE XboxHDKey[16];
+// (No HMAC on Windows: a zero digest. Only the Xbox's network settings use
+// it, which this build doesn't have.)
+void __stdcall XcHMAC(BYTE *, DWORD, BYTE *, DWORD, BYTE *, DWORD, BYTE *digest)
+{
+	memset(digest, 0, 20);
+}
 
 // ---- strings and critical sections ----
 

@@ -9,6 +9,7 @@
 #include "../common/FileUtil.h"
 #include "../common/StrUtil.h"
 #include "../common/XboxKernel.h"
+#include "../net/NetConfig.h"
 #include "../net/FtpServer.h"
 #include "../net/Network.h"
 #include "../net/Newsfeed.h"
@@ -309,6 +310,12 @@ void StopSkinSensors()
 
 // --- Network ----------------------------------------------------------------
 
+BOOL SkinLinkIsUp()
+{
+	SensorReading(SENSOR_LINK);
+	return (s_dwLinkStatus & XNET_ETHERNET_LINK_ACTIVE) != 0;
+}
+
 static void UpdateNetworkTexts()
 {
 	wchar_t text[101];
@@ -334,13 +341,18 @@ static void UpdateNetworkTexts()
 
 		const XNetConfigParams &cfg = g_netConfig;
 		BOOL isV2 = cfg.v2Tag == XNET_CONFIG_V2_TAG;
-		ToWide(FormatIPAddress(isV2 ? cfg.v2Subnet : cfg.v1Subnet), text);
+		DWORD addresses[5] = {0, isV2 ? cfg.v2Subnet : cfg.v1Subnet, isV2 ? cfg.v2Gateway : cfg.v1Gateway,
+		                      isV2 ? cfg.v2Dns1 : cfg.v1Dns1, isV2 ? cfg.v2Dns2 : cfg.v1Dns2};
+		// (Change: with DHCP, the lease's (XNet keeps it in the block); the
+		// original showed the address fields, 0.0.0.0 unless set by hand.)
+		NetConfigInUseFrom(&cfg, addresses);
+		ToWide(FormatIPAddress(addresses[1]), text);
 		SetText(TEXT_SUBNET, text);
-		ToWide(FormatIPAddress(isV2 ? cfg.v2Gateway : cfg.v1Gateway), text);
+		ToWide(FormatIPAddress(addresses[2]), text);
 		SetText(TEXT_GATEWAY, text);
-		ToWide(FormatIPAddress(isV2 ? cfg.v2Dns1 : cfg.v1Dns1), text);
+		ToWide(FormatIPAddress(addresses[3]), text);
 		SetText(TEXT_DNS1, text);
-		ToWide(FormatIPAddress(isV2 ? cfg.v2Dns2 : cfg.v1Dns2), text);
+		ToWide(FormatIPAddress(addresses[4]), text);
 		SetText(TEXT_DNS2, text);
 	}
 

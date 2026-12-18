@@ -302,6 +302,10 @@ KRNLAPI LONG __stdcall NtAllocateVirtualMemory(void **baseAddress, ULONG zeroBit
                                                DWORD allocationType, DWORD protect);
 KRNLAPI LONG __stdcall NtFreeVirtualMemory(void **baseAddress, DWORD *regionSize, DWORD freeType);
 extern KRNLAPI BYTE XboxHDKey[16];
+// HMAC-SHA1 of data1 then data2 (either may be empty) with key, into
+// digest (20 bytes).
+KRNLAPI void __stdcall XcHMAC(BYTE *key, DWORD keyLength, BYTE *data1, DWORD length1, BYTE *data2,
+                              DWORD length2, BYTE *digest);
 KRNLAPI void __stdcall KeQuerySystemTime(LARGE_INTEGER *currentTime);
 KRNLAPI NTSTATUS __stdcall HalReadSMBusValue(UCHAR address, UCHAR command, BOOLEAN readWord, ULONG *value);
 KRNLAPI NTSTATUS __stdcall HalWriteSMBusValue(UCHAR address, UCHAR command, BOOLEAN writeWord, ULONG value);
