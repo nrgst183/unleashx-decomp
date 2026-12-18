@@ -57,7 +57,7 @@
       <AdditionalOptions>-fcheck-new -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -Wno-unknown-pragmas -Wno-delete-non-virtual-dtor -Wno-microsoft-goto -Wno-microsoft-cast -Wno-missing-braces -Wno-unused-private-field -Wno-writable-strings -Wno-pragma-pack %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
-      <LibraryDependencies>libd3dx8$(D);libxgraphics$(D);libd3d8$(D);libdsound$(D);libxact$(D);libxmv$(D);libxonline$(D);libxneto$(D);libxapi$(D);libcpp$(D);libc$(D);libkernel$(D)</LibraryDependencies>
+      <LibraryDependencies>libd3dx8$(D);libxgraphics$(D);libd3d8$(D);libdsound$(D);libxact$(D);libxmv$(D);libxnet$(D);libxapi$(D);libcpp$(D);libc$(D);libkernel$(D)</LibraryDependencies>
       <AdditionalOptions>%(Link.AdditionalOptions) -Wl,--whole-archive -llibcompat$(D) -Wl,--no-whole-archive</AdditionalOptions>
       <GenerateMapFile>$(OutDir)default.map</GenerateMapFile>
     </Link>
@@ -318,6 +318,36 @@
     <ClCompile Include="..\src\input\Gamepad.cpp">
       <ObjectFileName>$(IntDir)src_input_Gamepad.obj</ObjectFileName>
     </ClCompile>
+    <ClCompile Include="..\src\live\XlAccounts.cpp">
+      <ObjectFileName>$(IntDir)src_live_XlAccounts.obj</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\src\live\XlCache.cpp">
+      <ObjectFileName>$(IntDir)src_live_XlCache.obj</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\src\live\XlClient.cpp">
+      <ObjectFileName>$(IntDir)src_live_XlClient.obj</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\src\live\XlCrypto.cpp">
+      <ObjectFileName>$(IntDir)src_live_XlCrypto.obj</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\src\live\XlDer.cpp">
+      <ObjectFileName>$(IntDir)src_live_XlDer.obj</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\src\live\XlDns.cpp">
+      <ObjectFileName>$(IntDir)src_live_XlDns.obj</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\src\live\XlKerberos.cpp">
+      <ObjectFileName>$(IntDir)src_live_XlKerberos.obj</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\src\live\XlPresence.cpp">
+      <ObjectFileName>$(IntDir)src_live_XlPresence.obj</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\src\live\XlSecure.cpp">
+      <ObjectFileName>$(IntDir)src_live_XlSecure.obj</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\src\live\XlTcp.cpp">
+      <ObjectFileName>$(IntDir)src_live_XlTcp.obj</ObjectFileName>
+    </ClCompile>
     <ClCompile Include="..\src\media\WMVideoPlayer.cpp">
       <ObjectFileName>$(IntDir)src_media_WMVideoPlayer.obj</ObjectFileName>
     </ClCompile>
@@ -467,6 +497,9 @@
     </ClCompile>
     <ClCompile Include="..\src\system\LiveAccounts.cpp">
       <ObjectFileName>$(IntDir)src_system_LiveAccounts.obj</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\src\system\LiveNet.cpp">
+      <ObjectFileName>$(IntDir)src_system_LiveNet.obj</ObjectFileName>
     </ClCompile>
     <ClCompile Include="..\src\system\LiveSession.cpp">
       <ObjectFileName>$(IntDir)src_system_LiveSession.obj</ObjectFileName>
@@ -1128,6 +1161,17 @@
     <ClInclude Include="..\src\filemgr\Viewers.h" />
     <ClInclude Include="..\src\input\Gamepad.h" />
     <ClInclude Include="..\src\input\XBInput.h" />
+    <ClInclude Include="..\src\live\XlAccounts.h" />
+    <ClInclude Include="..\src\live\XlCache.h" />
+    <ClInclude Include="..\src\live\XlClient.h" />
+    <ClInclude Include="..\src\live\XlCrypto.h" />
+    <ClInclude Include="..\src\live\XlDer.h" />
+    <ClInclude Include="..\src\live\XlDns.h" />
+    <ClInclude Include="..\src\live\XlKerberos.h" />
+    <ClInclude Include="..\src\live\XlPresence.h" />
+    <ClInclude Include="..\src\live\XlSecure.h" />
+    <ClInclude Include="..\src\live\XlTcp.h" />
+    <ClInclude Include="..\src\live\XlTypes.h" />
     <ClInclude Include="..\src\media\WMVideoPlayer.h" />
     <ClInclude Include="..\src\musicplayer\AudioGUI.h" />
     <ClInclude Include="..\src\musicplayer\SongList.h" />
@@ -1155,6 +1199,7 @@
     <ClInclude Include="..\src\system\FileIO.h" />
     <ClInclude Include="..\src\system\FileOps.h" />
     <ClInclude Include="..\src\system\LiveAccounts.h" />
+    <ClInclude Include="..\src\system\LiveNet.h" />
     <ClInclude Include="..\src\system\LiveSession.h" />
     <ClInclude Include="..\src\system\Storage.h" />
     <ClInclude Include="..\src\system\SystemControl.h" />

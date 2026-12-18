@@ -26,6 +26,8 @@ Options:
   --show           leave xemu's window on the screen (by default it's moved
                    off it, and xemu is muted either way)
                    (its image is mu.bin in the work folder; fatx.py reads it)
+  --add FILE       put FILE on the test disc, as D:\\uxtest\\<its name>, for
+                   the script to read (repeatable)
   --timeout SEC    the whole run (300)
   --stall SEC      no progress for this long counts as a hang (40)
   --boot SEC       how long to leave it alone to boot first (25)
@@ -109,12 +111,15 @@ def make_memory_unit(path, size=8 * 1024 * 1024):
         f.write(image)
 
 
-def build_disc(work, xbe, script):
+def build_disc(work, xbe, script, extra=()):
     disc = os.path.join(work, 'disc')
     shutil.copytree(os.path.join(ROOT, 'assets', 'disc'), disc)
     shutil.copy(xbe, os.path.join(disc, 'default.xbe'))
     os.makedirs(os.path.join(disc, 'uxtest'))
     shutil.copy(script, os.path.join(disc, 'uxtest', 'script.txt'))
+    # (Files the script reads, at D:\uxtest\<name>.)
+    for path in extra:
+        shutil.copy(path, os.path.join(disc, 'uxtest', os.path.basename(path)))
     iso = os.path.join(work, 'test.iso')
     xdvdfs = os.path.join(RXDK, 'tools', 'xdvdfs.exe')
     subprocess.run([xdvdfs, 'pack', disc, iso], check=True, stdout=subprocess.DEVNULL)
@@ -417,6 +422,8 @@ def main():
     ap.add_argument('--hd', action='store_true')
     ap.add_argument('--1080i', dest='hd1080', action='store_true')
     ap.add_argument('--mu', action='store_true')
+    ap.add_argument('--add', action='append', default=[], metavar='FILE',
+                    help='put FILE on the test disc, at D:\\uxtest\\<its name>')
     ap.add_argument('--timeout', type=int, default=300)
     ap.add_argument('--stall', type=int, default=40)
     ap.add_argument('--boot', type=int, default=25)
@@ -450,7 +457,7 @@ def main():
     print('work folder:', work)
     print('testing', xbe)
     try:
-        iso = build_disc(work, xbe, args.script)
+        iso = build_disc(work, xbe, args.script, args.add)
         files = {}
         for key, name in (('bootrom_path', 'mcpx.bin'), ('flashrom_path', 'bios.bin'),
                           ('eeprom_path', 'eeprom.bin'), ('hdd_path', 'hdd.qcow2')):

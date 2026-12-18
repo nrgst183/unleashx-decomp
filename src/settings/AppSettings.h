@@ -252,6 +252,10 @@ struct SPreferences
 	// with the dashboard's flicker filter (XbePatchFiles.h), as XBMC4Gamers'
 	// "auto flicker filter patch". Off by default.
 	BOOL m_bAutoFlickerPatch;
+	// (Not in the original.) <LiveLaunchGames>: accepting an Xbox Live game
+	// invite (or joining a friend) starts the game when it's installed (the
+	// menu's games, by title id), or the disc's. On by default.
+	BOOL m_bLiveLaunchGames;
 };
 
 // vtable 0x0025A0E8, size 0x191C

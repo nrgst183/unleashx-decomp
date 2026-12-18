@@ -65,6 +65,12 @@
 //   settingspage <n>            the Control Panel open on page n (4: Network)
 //   settingsselect <item type>  that line of the open page selected
 //   settingsvalue <type> <text> that line of the open page set to text
+//   livegame <title id> [xbe]   the installed game an invite to that title starts
+//                               (with xbe, or "none": fails if it isn't that)
+//   menuadd <xbe> [title id]    an item running that XBE added to the menu
+//   liveinvitefile <friend #>   that friend's invite left for the game, read back
+//   settingstest [ms]           once the Network page's connection test is
+//                               over, each step's result
 //   livereturn <reason> [gamertag]
 //                               as if back from the online dashboard
 //   end                         "PASS" in the log, then power off
@@ -94,10 +100,14 @@
 #include "../input/Gamepad.h"
 #include "../settings/AppSettings.h"
 #include "../system/Drives.h"
+#include "../live/XlCache.h"
+#include "../live/XlKerberos.h"
 #include "../system/LiveAccounts.h"
+#include "../system/LiveNet.h"
 #include "../system/FileOps.h"
 #include "../system/SystemControl.h"
 #include "../xml/XmlDocument.h"
+#include "../xml/XmlUtil.h"
 #include "../net/NetConfig.h"
 #include "../net/XNet.h"
 
@@ -209,6 +219,18 @@ static void TestLog(const char *format, ...)
 		return;
 	fprintf(file, "%6lu %s\r\n", (unsigned long)(GetTickCount() - s_dwStart), text.c_str());
 	fclose(file);
+}
+
+void TestLogLine(const char *format, ...)
+{
+	if (!s_bStarted)
+		return;
+	std::string text;
+	va_list args;
+	va_start(args, format);
+	StrFormatV(text, format, args);
+	va_end(args);
+	TestLog("%s", text.c_str());
 }
 
 // The game saves screen's game on the hard disk ("hd") or a memory unit
@@ -482,7 +504,8 @@ int TestScriptFrame()
 			int count = ReadHardDiskLiveAccounts(accounts);
 			TestLog("live: hard disk %d", count);
 			for (int i = 0; i < count; i++)
-				TestLog("live: hd %.16s options %08lx", accounts[i].gamertag, (unsigned long)accounts[i].options);
+				TestLog("live: hd %.16s options %08lx xuid %016llx", accounts[i].gamertag,
+				        (unsigned long)accounts[i].options, (unsigned long long)accounts[i].xuid);
 			for (char slot = 'H'; slot <= 'O'; slot++)
 			{
 				SDriveInfo *unit = GetDriveInfo(slot);
@@ -517,13 +540,77 @@ int TestScriptFrame()
 				for (int i = 0; i < 4; i++)
 					account.passcode[i] = (BYTE)presses[i];
 			}
-			for (size_t i = 0; i < sizeof(account.reserved); i++)
-				account.reserved[i] = (BYTE)(i * 7 + 1);
+			// The rest as an account has it: domain (+0x24), realm (+0x38),
+			// a made-up key (+0x50) and a time (+0x60).
+			strcpy((char *)account.reserved, "xbox.com");
+			strcpy((char *)account.reserved + 0x14, "PASSPORT.NET");
+			for (int i = 0; i < 16; i++)
+				account.reserved[0x2C + i] = (BYTE)(i * 7 + 1);
+			account.reserved[0x3C] = 1;
 			HRESULT hr = WriteHardDiskLiveAccount(&account);
 			TestLog("liveadd %s: 0x%08lx", rest.c_str(), (unsigned long)hr);
 			if (FAILED(hr))
 			{
 				Fail("liveadd failed");
+				return 0;
+			}
+			Next();
+			continue;
+		}
+		if (command == "livekerbcheck")
+		{
+			// livekerbcheck <file> [machine]: an AS-REQ another Xbox Live
+			// client sent from this console (captured, put on the disc with
+			// --add), rebuilt by the dash's client with the request's own
+			// time, nonce and random bytes: it must come out byte for byte
+			// the same. Its key: the console's online key (a machine account
+			// service request, with the console's serial), or with
+			// "machine" the machine account's (config sector 1). Nothing is
+			// sent; only the result is logged.
+			char path[MAX_PATH] = "", which[16] = "";
+			sscanf(rest.c_str(), "%259s %15s", path, which);
+			std::vector<BYTE> captured;
+			FILE *file = fopen(path, "rb");
+			if (file != NULL)
+			{
+				BYTE buffer[2048];
+				size_t got = fread(buffer, 1, sizeof(buffer), file);
+				captured.assign(buffer, buffer + got);
+				fclose(file);
+			}
+			char serial[13];
+			BYTE key[16];
+			XlAsRequest request;
+			BOOL haveKey;
+			if (strcmp(which, "machine") == 0)
+			{
+				SLiveAccount machine;
+				haveKey = ReadMachineAccount(&machine);
+				memcpy(key, machine.reserved + 0x2C, 16);
+				strncpy(serial, machine.gamertag, 12);
+				serial[12] = 0;
+			}
+			else
+				haveKey = ReadMachineServiceIdentity(serial, key);
+			if (captured.empty() || !haveKey || !XlReadAsRequest(&captured[0], captured.size(), key, &request))
+			{
+				TestLog("livekerbcheck %s: can't read it (%u bytes, key %d)", rest.c_str(), (unsigned)captured.size(),
+				        haveKey);
+				Fail("livekerbcheck failed");
+				return 0;
+			}
+			XlBytes rebuilt = XlBuildAsRequest(request);
+			size_t differs = 0;
+			while (differs < rebuilt.size() && differs < captured.size() && rebuilt[differs] == captured[differs])
+				differs++;
+			BOOL same = rebuilt.size() == captured.size() && differs == rebuilt.size();
+			TestLog("livekerbcheck: %s@%s, %u bytes, ours %u, %s %u, title %08lx version %s, its own name %s",
+			        request.name.c_str(), request.realm.c_str(), (unsigned)captured.size(), (unsigned)rebuilt.size(),
+			        same ? "identical" : "differs at", (unsigned)differs, (unsigned long)request.titleId,
+			        request.libraryVersion.c_str(), strncmp(request.name.c_str(), serial, 12) == 0 ? "yes" : "no");
+			if (!same)
+			{
+				Fail("livekerbcheck: not the same");
 				return 0;
 			}
 			Next();
@@ -797,6 +884,8 @@ int TestScriptFrame()
 			        g_liveSession.m_bHasMessage ? ", has a message" : "");
 			if (g_liveSession.m_dwNoticeTime != 0)
 				TestLog("  notice: %s", StrFromWide(g_liveSession.m_strNotice.c_str()).c_str());
+			if (LiveNetLastError() != 0)
+				TestLog("  socket error %d", LiveNetLastError());
 			Next();
 			continue;
 		}
@@ -971,6 +1060,115 @@ int TestScriptFrame()
 			TestLog("settingsselect %d: \"%s\" = \"%s\"%s", type, StrFromWide(page->m_items[found].m_strLabel.c_str()).c_str(),
 			        StrFromWide(page->m_items[found].m_strValue.c_str()).c_str(),
 			        page->m_items[found].m_bEnabled ? "" : " (disabled)");
+			Next();
+			continue;
+		}
+		if (command == "menuadd")
+		{
+			// menuadd <xbe> [title id]: an <Item> running that XBE at the end
+			// of the menu (as a game folder's scan adds one; with its ID).
+			char path[MAX_PATH] = "", id[16] = "";
+			sscanf(rest.c_str(), "%259s %15s", path, id);
+			CXmlDocument *doc = g_pApp->m_menu.m_pMenuDoc;
+			CXmlElement *item = doc != NULL ? AddChildElement(&doc->m_root, "Item", "Test Game", NULL) : NULL;
+			if (item == NULL)
+			{
+				Fail("no menu");
+				return 0;
+			}
+			item->SetAttribute("Action", path);
+			if (id[0] != 0)
+				item->SetAttribute("ID", id);
+			TestLog("menuadd %s %s", path, id);
+			Next();
+			continue;
+		}
+		if (command == "liveinvitefile")
+		{
+			// liveinvitefile <friend #>: that friend's invite accepted, as
+			// the game would find it: written to the cache, then read back
+			// with this Xbox's hard disk key.
+			unsigned index = 0;
+			sscanf(rest.c_str(), "%u", &index);
+			if (index >= g_liveSession.m_friends.size())
+			{
+				Fail("no such friend");
+				return 0;
+			}
+			const SLiveFriend &item = g_liveSession.m_friends[index];
+			HRESULT hr = g_liveSession.WriteAcceptedInvite(item);
+			XlBytes file, record;
+			FILE *in = fopen(XL_CACHE_GAME_INVITE_FILE, "rb");
+			if (in != NULL)
+			{
+				uint8_t buffer[1024];
+				file.assign(buffer, buffer + fread(buffer, 1, sizeof(buffer), in));
+				fclose(in);
+			}
+#if !defined(UX_WIN32)
+			BOOL found = XlGameInviteCacheRead(file, XboxHDKey, item.titleId, &record);
+#else
+			BOOL found = FALSE;
+#endif
+			TestLog("liveinvitefile %s: 0x%08lx, %u bytes, the game would find it: %s", item.gamertag, (unsigned long)hr,
+			        (unsigned)file.size(), found ? "yes" : "no");
+			if (!found)
+			{
+				Fail("the game wouldn't find the invite");
+				return 0;
+			}
+			Next();
+			continue;
+		}
+		if (command == "livegame")
+		{
+			// livegame <title id, hex>: the installed game an invite to that
+			// title would start (nothing started).
+			// With an expected path ("none": none), a different one fails.
+			char id[16] = "", expected[MAX_PATH] = "";
+			sscanf(rest.c_str(), "%15s %259s", id, expected);
+			DWORD titleId = (DWORD)strtoul(id, NULL, 16);
+			std::string path = FindGameForTitle(titleId);
+			TestLog("livegame %08lx: %s", (unsigned long)titleId, path.size() != 0 ? path.c_str() : "(none)");
+			if (expected[0] != 0 && StrCmpNoCase(path.size() != 0 ? path.c_str() : "none", expected) != 0)
+			{
+				Fail("not the expected game");
+				return 0;
+			}
+			Next();
+			continue;
+		}
+		if (command == "settingstest")
+		{
+			// settingstest [ms]: once the Network page's connection test is
+			// over (or after ms, 90000), each step's result.
+			static DWORD s_dwSince = 0;
+			int limit = 90000;
+			sscanf(rest.c_str(), "%d", &limit);
+			if (s_dwSince == 0)
+				s_dwSince = GetTickCount();
+			CSettingsMenu *menu = g_pApp->m_pSettingsMenu;
+			CNetworkSetting *page = menu != NULL && menu->m_nSelected == 4
+			                            ? (CNetworkSetting *)menu->m_pPages[menu->m_nSelected]
+			                            : NULL;
+			if (page == NULL)
+			{
+				s_dwSince = 0;
+				Fail("the Network page isn't open");
+				return 0;
+			}
+			if (page->m_nTestStep < CNetworkSetting::TEST_STEPS && (int)(GetTickCount() - s_dwSince) < limit)
+				return 0;
+			s_dwSince = 0;
+			static const char *const names[] = {"cable", "IP", "DNS", "Xbox Live"};
+			static const char *const states[] = {"not run", "running", "passed", "failed"};
+			for (int i = 0; i < CNetworkSetting::TEST_STEPS; i++)
+			{
+				int state = page->m_testState[i];
+				TestLog("settingstest %s: %s \"%s\"", names[i], state >= 0 && state < 4 ? states[state] : "?",
+				        StrFromWide(page->m_testDetail[i].c_str()).c_str());
+			}
+			TestLog("settingstest help: \"%s\"", StrFromWide(page->m_strTestHelp.c_str()).c_str());
 			Next();
 			continue;
 		}

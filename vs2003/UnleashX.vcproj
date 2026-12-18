@@ -442,6 +442,69 @@
 			<File RelativePath="..\src\input\Gamepad.h"/>
 			<File RelativePath="..\src\input\XBInput.h"/>
 		</Filter>
+		<Filter Name="src\live">
+			<File RelativePath="..\src\live\XlAccounts.cpp">
+				<FileConfiguration Name="Release|Xbox">
+					<Tool Name="VCCLCompilerTool" ObjectFile="$(IntDir)/src_live_XlAccounts.obj"/>
+				</FileConfiguration>
+			</File>
+			<File RelativePath="..\src\live\XlCache.cpp">
+				<FileConfiguration Name="Release|Xbox">
+					<Tool Name="VCCLCompilerTool" ObjectFile="$(IntDir)/src_live_XlCache.obj"/>
+				</FileConfiguration>
+			</File>
+			<File RelativePath="..\src\live\XlClient.cpp">
+				<FileConfiguration Name="Release|Xbox">
+					<Tool Name="VCCLCompilerTool" ObjectFile="$(IntDir)/src_live_XlClient.obj"/>
+				</FileConfiguration>
+			</File>
+			<File RelativePath="..\src\live\XlCrypto.cpp">
+				<FileConfiguration Name="Release|Xbox">
+					<Tool Name="VCCLCompilerTool" ObjectFile="$(IntDir)/src_live_XlCrypto.obj"/>
+				</FileConfiguration>
+			</File>
+			<File RelativePath="..\src\live\XlDer.cpp">
+				<FileConfiguration Name="Release|Xbox">
+					<Tool Name="VCCLCompilerTool" ObjectFile="$(IntDir)/src_live_XlDer.obj"/>
+				</FileConfiguration>
+			</File>
+			<File RelativePath="..\src\live\XlDns.cpp">
+				<FileConfiguration Name="Release|Xbox">
+					<Tool Name="VCCLCompilerTool" ObjectFile="$(IntDir)/src_live_XlDns.obj"/>
+				</FileConfiguration>
+			</File>
+			<File RelativePath="..\src\live\XlKerberos.cpp">
+				<FileConfiguration Name="Release|Xbox">
+					<Tool Name="VCCLCompilerTool" ObjectFile="$(IntDir)/src_live_XlKerberos.obj"/>
+				</FileConfiguration>
+			</File>
+			<File RelativePath="..\src\live\XlPresence.cpp">
+				<FileConfiguration Name="Release|Xbox">
+					<Tool Name="VCCLCompilerTool" ObjectFile="$(IntDir)/src_live_XlPresence.obj"/>
+				</FileConfiguration>
+			</File>
+			<File RelativePath="..\src\live\XlSecure.cpp">
+				<FileConfiguration Name="Release|Xbox">
+					<Tool Name="VCCLCompilerTool" ObjectFile="$(IntDir)/src_live_XlSecure.obj"/>
+				</FileConfiguration>
+			</File>
+			<File RelativePath="..\src\live\XlTcp.cpp">
+				<FileConfiguration Name="Release|Xbox">
+					<Tool Name="VCCLCompilerTool" ObjectFile="$(IntDir)/src_live_XlTcp.obj"/>
+				</FileConfiguration>
+			</File>
+			<File RelativePath="..\src\live\XlAccounts.h"/>
+			<File RelativePath="..\src\live\XlCache.h"/>
+			<File RelativePath="..\src\live\XlClient.h"/>
+			<File RelativePath="..\src\live\XlCrypto.h"/>
+			<File RelativePath="..\src\live\XlDer.h"/>
+			<File RelativePath="..\src\live\XlDns.h"/>
+			<File RelativePath="..\src\live\XlKerberos.h"/>
+			<File RelativePath="..\src\live\XlPresence.h"/>
+			<File RelativePath="..\src\live\XlSecure.h"/>
+			<File RelativePath="..\src\live\XlTcp.h"/>
+			<File RelativePath="..\src\live\XlTypes.h"/>
+		</Filter>
 		<Filter Name="src\media">
 			<File RelativePath="..\src\media\WMVideoPlayer.cpp">
 				<FileConfiguration Name="Release|Xbox">
@@ -728,6 +791,11 @@
 					<Tool Name="VCCLCompilerTool" ObjectFile="$(IntDir)/src_system_LiveAccounts.obj"/>
 				</FileConfiguration>
 			</File>
+			<File RelativePath="..\src\system\LiveNet.cpp">
+				<FileConfiguration Name="Release|Xbox">
+					<Tool Name="VCCLCompilerTool" ObjectFile="$(IntDir)/src_system_LiveNet.obj"/>
+				</FileConfiguration>
+			</File>
 			<File RelativePath="..\src\system\LiveSession.cpp">
 				<FileConfiguration Name="Release|Xbox">
 					<Tool Name="VCCLCompilerTool" ObjectFile="$(IntDir)/src_system_LiveSession.obj"/>
@@ -787,6 +855,7 @@
 			<File RelativePath="..\src\system\FileIO.h"/>
 			<File RelativePath="..\src\system\FileOps.h"/>
 			<File RelativePath="..\src\system\LiveAccounts.h"/>
+			<File RelativePath="..\src\system\LiveNet.h"/>
 			<File RelativePath="..\src\system\LiveSession.h"/>
 			<File RelativePath="..\src\system\Storage.h"/>
 			<File RelativePath="..\src\system\SystemControl.h"/>

@@ -32,7 +32,9 @@
 #include "../system/Drives.h"
 #include "../system/Storage.h"
 #include "../ui/MenuDialogs.h"
+#include "../ui/Menu.h"
 #include "../ui/VirtualKeyboard.h"
+#include "../xml/XmlDocument.h"
 #include "GameManager.h"
 #include "UnleashX.h"
 
@@ -89,21 +91,118 @@ BOOL BackFromOnlineDash(DWORD *reason, std::string *gamertag)
 
 // ---- Helpers ---------------------------------------------------------------
 
-// After accepting an invite or joining a friend: the game started if its
-// disc is in (it finds the invite then), else a message to insert it.
+// Whether the XBE is the title's: its title id, or one of its certificate's
+// alternate title ids (another region's or edition's id the game also
+// answers to).
+static BOOL XbeIsTitle(const char *path, DWORD titleId)
+{
+	SXbeHeaderInfo header;
+	if (titleId == 0 || !FileExists(path) || !ReadXbeHeader(path, &header))
+		return FALSE;
+	if (header.certificate.titleId == titleId)
+		return TRUE;
+	for (int i = 0; i < 16; i++)
+	{
+		if (header.certificate.alternateTitleIds[i] == titleId)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+// The <Item>s under element that run an XBE (the menu's own and the game
+// folders' scanned ones), with the title id the scan stored (ID; 0 if none).
+static void CollectXbeItems(CXmlElement *element, std::vector<std::pair<std::string, DWORD> > *items, int depth)
+{
+	if (element == NULL || depth > 16)
+		return;
+	// (Its own walk: the elements' find positions are left alone.)
+	POSITION pos = element->m_children.GetHeadPosition();
+	while (pos != NULL)
+	{
+		CXmlElement *child = (CXmlElement *)element->m_children.GetNext(pos);
+		if (child == NULL)
+			continue;
+		if (StrCmpNoCase(child->m_strName, "Item") == 0)
+		{
+			std::string action = child->GetAttribute("Action");
+			if (action.size() > 4 && StrCmpNoCase(action.substr(action.size() - 4), ".xbe") == 0)
+			{
+				std::string id = child->GetAttribute("ID");
+				DWORD titleId = id.size() != 0 ? (DWORD)strtoul(id.c_str(), NULL, 16) : 0;
+				items->push_back(std::make_pair(action, titleId));
+			}
+		}
+		CollectXbeItems(child, items, depth + 1);
+	}
+}
+
+std::string FindGameForTitle(DWORD titleId)
+{
+	if (titleId == 0)
+		return std::string();
+	std::vector<std::pair<std::string, DWORD> > items;
+	if (g_pApp != NULL && g_pApp->m_menu.m_pMenuDoc != NULL)
+		CollectXbeItems(&g_pApp->m_menu.m_pMenuDoc->m_root, &items, 0);
+	if (g_pItemCache != NULL)
+		CollectXbeItems(&g_pItemCache->m_root, &items, 0);
+	// The title ids the folder scan stored first (no XBE read), then each
+	// XBE's own ids.
+	for (size_t i = 0; i < items.size(); i++)
+	{
+		if (items[i].second == titleId && FileExists(items[i].first.c_str()))
+			return items[i].first;
+	}
+	std::vector<std::string> tried;
+	for (size_t i = 0; i < items.size(); i++)
+	{
+		BOOL seen = FALSE;
+		for (size_t j = 0; j < tried.size() && !seen; j++)
+			seen = StrCmpNoCase(tried[j], items[i].first.c_str()) == 0;
+		if (seen)
+			continue;
+		tried.push_back(items[i].first);
+		if (XbeIsTitle(items[i].first.c_str(), titleId))
+			return items[i].first;
+	}
+	return std::string();
+}
+
+// After accepting an invite or joining a friend: the game started (from
+// its disc if that's in, else the menu's installed copy), with the invite
+// left where the game looks for it. A message if it can't be.
 static void StartGameFor(const SLiveFriend &item, const std::wstring &gamertag)
 {
-	SXbeInfo info;
-	info.titleId = 0;
-	info.gameRegion = 0;
-	if (item.titleId != 0 && FileExists("D:\\default.xbe") && ReadXbeInfo("D:\\default.xbe", &info) &&
-	    info.titleId == item.titleId)
+	std::wstring game = g_liveSession.TitleName(item.titleId);
+	if (game.size() == 0)
+		game = L"the game";
+	if (!g_pSettings->m_prefs.m_bLiveLaunchGames)
+	{
+		std::wstring text = L"Start " + game + L" to play with " + gamertag + L".";
+		g_pApp->ShowMessage(StrFromWide(text.c_str()).c_str(), L"Xbox Live");
+		return;
+	}
+	BOOL disc = XbeIsTitle("D:\\default.xbe", item.titleId);
+	std::string path = disc ? std::string() : FindGameForTitle(item.titleId);
+	if (!disc && path.size() == 0)
+	{
+		std::wstring text = game + L" isn't on this Xbox. Install it or insert its disc to play with " + gamertag + L".";
+		g_pApp->ShowMessage(StrFromWide(text.c_str()).c_str(), L"Xbox Live");
+		return;
+	}
+	// The invite, where the game's Xbox Live library finds it (as the MS
+	// dashboard leaves it), then signed out: the game signs in itself.
+	HRESULT hr = g_liveSession.WriteAcceptedInvite(item);
+	if (FAILED(hr))
+		TestLogLine("live: the accepted invite couldn't be written (0x%08lX)", (unsigned long)hr);
+	g_liveSession.SignOut();
+	if (disc)
 	{
 		g_pApp->LaunchDVD(TRUE);
 		return;
 	}
-	std::wstring text = L"Insert the game's disc to play with " + gamertag + L".";
-	g_pApp->ShowMessage(StrFromWide(text.c_str()).c_str(), L"Xbox Live");
+	TestLogLine("live: starting %s for %s", path.c_str(), StrFromWide(gamertag.c_str()).c_str());
+	if (!LaunchXbe(path.c_str(), NULL, -1, NULL))
+		g_pApp->ShowMessage("The game couldn't be started.", L"Xbox Live");
 }
 
 static std::wstring GamertagOf(const char *tag)
@@ -140,6 +239,9 @@ CXboxLive::CXboxLive()
 	m_nPasscodeLength = 0;
 	m_bKeyboardOpen = FALSE;
 	m_pFont = NULL;
+	m_pButtonFont = NULL;
+	m_pLiveIcon = NULL;
+	m_pNetworkIcon = NULL;
 	m_pSoundMove = NULL;
 	m_pSoundSelect = NULL;
 	m_pSoundBack = NULL;
@@ -155,6 +257,16 @@ BOOL CXboxLive::Init(CXBFontEx *font)
 	if (font == NULL)
 		return FALSE;
 	m_pFont = font;
+	g_fonts.Find("XboxDings", &m_pButtonFont);
+	// (As the Control Panel loads them.)
+	std::string file = g_pSettings->m_strDataPath;
+	StrReplaceAll(file, "U:\\", "E:\\UDATA\\");
+	file.append("CtlPanel.xpr");
+	if (SUCCEEDED(m_resource.Create(file.c_str(), 0, NULL)))
+	{
+		m_pLiveIcon = m_resource.GetTexture("DashUpdate");
+		m_pNetworkIcon = m_resource.GetTexture("Network");
+	}
 	m_pSoundMove = g_soundEffects.Find("Scroll");
 	m_pSoundSelect = g_soundEffects.Find("Select");
 	m_pSoundBack = g_soundEffects.Find("Back");
@@ -681,24 +793,14 @@ HRESULT CXboxLive::ProcessInput(int *action, SGamepadState **pad)
 			ListEntries();
 			break;
 		case ENTRY_ACCOUNT:
-		{
-			const SLiveAccount &account = m_entries[m_nSelected].account;
-			m_menuActions.clear();
-			BOOL signedIn = g_liveSession.IsSignedIn(account);
-			if (!signedIn)
-				m_menuActions.push_back(ACT_SIGN_IN);
-			m_menuActions.push_back(ACT_FRIENDS);
-			m_menuActions.push_back(ACT_VOICE_CHAT);
-			m_menuActions.push_back(ACT_MESSAGES);
-			m_menuActions.push_back(ACT_ACCOUNT_MANAGEMENT);
-			if (signedIn)
-			{
-				m_menuActions.push_back(ACT_APPEAR_OFFLINE);
-				m_menuActions.push_back(ACT_SIGN_OUT);
-			}
-			OpenMenu(m_entries[m_nSelected].text.c_str());
+			// A signs in (it's what an account is chosen for); once it's in,
+			// its options.
+			if (g_liveSession.IsSignedIn(m_entries[m_nSelected].account) ||
+			    g_liveSession.m_state == CLiveSession::SIGNING_IN)
+				OpenAccountMenu();
+			else
+				StartSignIn(m_entries[m_nSelected].account);
 			break;
-		}
 		default:
 		{
 			SOnlineDashLaunch launch;
@@ -706,6 +808,11 @@ HRESULT CXboxLive::ProcessInput(int *action, SGamepadState **pad)
 			break;
 		}
 		}
+		break;
+	case INPUT_X:
+		// An account's options without signing it in.
+		if (m_nSelected < (int)m_entries.size() && m_entries[m_nSelected].kind == ENTRY_ACCOUNT)
+			OpenAccountMenu();
 		break;
 	case INPUT_B:
 	case INPUT_BACK:
@@ -717,109 +824,184 @@ HRESULT CXboxLive::ProcessInput(int *action, SGamepadState **pad)
 	return S_OK;
 }
 
+void CXboxLive::OpenAccountMenu()
+{
+	if (m_nSelected < 0 || m_nSelected >= (int)m_entries.size())
+		return;
+	const SLiveAccount &account = m_entries[m_nSelected].account;
+	m_menuActions.clear();
+	BOOL signedIn = g_liveSession.IsSignedIn(account);
+	if (!signedIn)
+		m_menuActions.push_back(ACT_SIGN_IN);
+	m_menuActions.push_back(ACT_FRIENDS);
+	m_menuActions.push_back(ACT_VOICE_CHAT);
+	m_menuActions.push_back(ACT_MESSAGES);
+	m_menuActions.push_back(ACT_ACCOUNT_MANAGEMENT);
+	if (signedIn)
+	{
+		m_menuActions.push_back(ACT_APPEAR_OFFLINE);
+		m_menuActions.push_back(ACT_SIGN_OUT);
+	}
+	OpenMenu(m_entries[m_nSelected].text.c_str());
+}
+
 // ---- Drawing ---------------------------------------------------------------
 
-// The Live Today part: who's signed in and what's new, or how signing in
-// went.
-void CXboxLive::RenderStatus(float x, float y, float width, float lineHeight)
+float CXboxLive::DrawWrapped(float x, float y, float width, DWORD color, const std::wstring &text, int maxLines,
+                             float lineHeight)
 {
+	int lines = 0;
+	size_t at = 0;
+	while (at < text.size() && lines < maxLines)
+	{
+		// As many words as fit (a word wider than the line is cut).
+		size_t end = at;
+		size_t fits = at;
+		while (end < text.size())
+		{
+			size_t next = text.find(L' ', end + 1);
+			if (next == std::wstring::npos)
+				next = text.size();
+			std::wstring part = text.substr(at, next - at);
+			if (m_pFont->GetTextWidth(part.c_str()) > width && fits > at)
+				break;
+			fits = next;
+			end = next;
+			if (text[next - 1] == L'\n')
+				break;
+		}
+		std::wstring line = text.substr(at, fits - at);
+		m_pFont->DrawText(x, y + lineHeight * lines, color, line.c_str(), XBFONT_TRUNCATED, width);
+		lines++;
+		at = fits;
+		while (at < text.size() && text[at] == L' ')
+			at++;
+	}
+	return lineHeight * lines;
+}
+
+void CXboxLive::RenderStatus(float x, float y, float width, float bottom, float lineHeight)
+{
+	int room = (int)((bottom - y) / lineHeight);
+	if (room < 1)
+		return;
 	std::wstring first, second, third;
-	DWORD firstColor = g_colorScheme.CAPTION_TEXTCOLOR;
+	DWORD firstColor = g_colorScheme.OPTION_TEXTCOLOR;
 	switch (g_liveSession.m_state)
 	{
 	case CLiveSession::SIGNED_OUT:
 		first = L"Not signed in";
-		second = L"Choose an account to sign in to Xbox Live.";
-		firstColor = g_colorScheme.DIALOG_TEXTCOLOR;
+		second = L"Choose an account and press A to sign in.";
 		break;
 	case CLiveSession::SIGNING_IN:
 	{
 		int dots = (int)((GetTickCount() / 400) % 4);
-		first = L"Signing in " + GamertagOf(g_liveSession.m_account.gamertag) + std::wstring(dots, L'.');
-		second = L"Connecting to Xbox Live";
+		first = L"Signing in" + std::wstring(dots, L'.');
+		second = L"Connecting " + GamertagOf(g_liveSession.m_account.gamertag) + L" to Xbox Live";
 		break;
 	}
 	case CLiveSession::SIGNED_IN:
-		first = GamertagOf(g_liveSession.m_account.gamertag) + L" is signed in to Xbox Live";
-		if (g_liveSession.m_bAppearOffline)
-			first += L" (appearing offline)";
-		second = Plural(g_liveSession.m_nFriendsOnline, L"friend online", L"friends online") + L", " +
-		         Plural(g_liveSession.m_nGameInvites, L"game invite", L"game invites") + L", " +
-		         Plural(g_liveSession.m_nFriendRequests, L"friend request", L"friend requests");
+		first = g_liveSession.m_bAppearOffline ? L"Online (appearing offline)" : L"Online";
+		firstColor = 0xFF40E040;
+		second = Plural(g_liveSession.m_nFriendsOnline, L"friend online", L"friends online");
+		if (g_liveSession.m_nGameInvites != 0)
+			second += L", " + Plural(g_liveSession.m_nGameInvites, L"game invite", L"game invites");
+		if (g_liveSession.m_nFriendRequests != 0)
+			second += L", " + Plural(g_liveSession.m_nFriendRequests, L"friend request", L"friend requests");
 		if (g_liveSession.m_bHasMessage)
 			third = L"You have a message from Xbox Live (Messages).";
 		else if (g_liveSession.m_strMotd.size() != 0)
+		{
 			third = g_liveSession.m_strMotd;
+			for (size_t i = 0; i < third.size(); i++)
+			{
+				if (third[i] == L'\r' || third[i] == L'\n' || third[i] == L'\t')
+					third[i] = L' ';
+			}
+		}
 		break;
 	case CLiveSession::FAILED:
-		first = L"Not signed in";
+		first = L"Couldn't sign in";
 		second = g_liveSession.ResultText();
-		firstColor = g_colorScheme.DIALOG_TEXTCOLOR;
 		break;
 	}
 	m_pFont->DrawText(x, y, firstColor, first.c_str(), XBFONT_TRUNCATED, width);
-	m_pFont->DrawText(x, y + lineHeight, g_colorScheme.DIALOG_TEXTCOLOR, second.c_str(), XBFONT_TRUNCATED, width);
-	if (third.size() != 0)
-	{
-		// (The message of the day's first line.)
-		size_t end = third.find_first_of(L"\r\n");
-		if (end != std::wstring::npos)
-			third = third.substr(0, end);
-		m_pFont->DrawText(x, y + lineHeight * 2.0f, g_colorScheme.OPTION_ACTIVETEXTCOLOR, third.c_str(),
-		                  XBFONT_TRUNCATED, width);
-	}
+	y += lineHeight;
+	room--;
+	float used = DrawWrapped(x, y, width, g_colorScheme.DIALOG_TEXTCOLOR, second, room, lineHeight);
+	y += used;
+	room -= (int)(used / lineHeight + 0.5f);
+	if (third.size() != 0 && room > 0)
+		DrawWrapped(x, y + 4.0f, width, g_colorScheme.OPTION_ACTIVETEXTCOLOR, third, room, lineHeight);
 }
 
-void CXboxLive::RenderEntries(float top, float bottom, float lineHeight)
+void CXboxLive::RenderEntries(float x, float right, float top, float bottom, float lineHeight)
 {
-	float iconSize = 32.0f;
+	float iconSize = 28.0f;
 	ScaleToScreen(NULL, &iconSize, NULL, NULL, FALSE);
-	float rowHeight = (iconSize > lineHeight * 2.0f ? iconSize : lineHeight * 2.0f) + 8.0f;
-	float x = m_fX + 8.0f;
-	float right = m_fX + m_fWidth - 8.0f;
-	int visible = (int)((bottom - top) / rowHeight);
-	if (visible < 1)
-		visible = 1;
+	float rowHeight = (iconSize > lineHeight ? iconSize : lineHeight) + 8.0f;
+	float headingHeight = lineHeight + 6.0f;
+	// (Scrolled so the selection fits, the groups' headings counted.)
 	if (m_nSelected < m_nFirst)
 		m_nFirst = m_nSelected;
-	if (m_nSelected >= m_nFirst + visible)
-		m_nFirst = m_nSelected - visible + 1;
-	float y = top;
-	for (int i = m_nFirst; i < (int)m_entries.size() && i < m_nFirst + visible; i++)
+	for (;;)
 	{
+		float used = 0.0f;
+		for (int i = m_nFirst; i <= m_nSelected && i < (int)m_entries.size(); i++)
+			used += rowHeight + (GroupHeading(i) != NULL ? headingHeight : 0.0f);
+		if (used <= bottom - top || m_nFirst >= m_nSelected)
+			break;
+		m_nFirst++;
+	}
+	float y = top;
+	for (int i = m_nFirst; i < (int)m_entries.size(); i++)
+	{
+		const wchar_t *heading = GroupHeading(i);
+		if (y + rowHeight + (heading != NULL ? headingHeight : 0.0f) > bottom)
+			break;
+		if (heading != NULL)
+		{
+			// The group's name over a line.
+			m_pFont->DrawText(x, y, g_colorScheme.CAPTION_TEXTCOLOR, heading, 0, 0.0f);
+			DrawRect(x, y + lineHeight + 1.0f, right - x, 1.0f, g_colorScheme.DIALOG_INNER_BORDERCOLOR,
+			         g_colorScheme.DIALOG_INNER_BORDERCOLOR, 1.0f, 1);
+			y += headingHeight;
+		}
 		const SEntry &entry = m_entries[i];
 		BOOL selected = i == m_nSelected;
 		if (selected)
-			DrawGradientRect(x - 2.0f, y - 2.0f, right - x, rowHeight - 4.0f, g_colorScheme.OPTION_ACTIVEBACKCOLOR,
+			DrawGradientRect(x - 2.0f, y - 2.0f, right - x + 2.0f, rowHeight - 4.0f, g_colorScheme.OPTION_ACTIVEBACKCOLOR,
 			                 g_colorScheme.DIALOG_BACKCOLOR, FALSE, g_colorScheme.OPTION_ACTIVEBACKCOLOR);
+		float iconY = y + (rowHeight - 8.0f - iconSize) * 0.5f;
+		IDirect3DTexture8 *icon = EntryIcon(i);
+		if (icon != NULL)
+			DrawTexture(icon, x, iconY, iconSize, iconSize, selected || entry.kind == ENTRY_ACCOUNT ? 1.0f : 0.75f,
+			            NULL, 0.0f, NULL);
+		if (entry.kind == ENTRY_ACCOUNT && g_liveSession.IsSignedIn(entry.account))
+		{
+			// Signed in: a lit dot on the picture's corner.
+			float dot = iconSize * 0.3f;
+			DrawRect(x + iconSize - dot, iconY + iconSize - dot, dot, dot, g_colorScheme.DIALOG_BORDERCOLOR, 0xFF40E040,
+			         1.0f, 1);
+		}
 		float textX = x + iconSize + 10.0f;
-		if (entry.kind == ENTRY_ACCOUNT && g_pDashLiveAccount != NULL)
-			DrawTexture(g_pDashLiveAccount, x, y + (rowHeight - 8.0f - iconSize) * 0.5f, iconSize, iconSize, 1.0f, NULL,
-			            0.0f, NULL);
 		DWORD color = selected ? g_colorScheme.OPTION_ACTIVETEXTCOLOR : g_colorScheme.OPTION_TEXTCOLOR;
-		m_pFont->DrawText(textX, y, color, entry.text.c_str(), XBFONT_TRUNCATED, right - textX);
-		m_pFont->DrawText(textX, y + lineHeight, g_colorScheme.DIALOG_TEXTCOLOR, entry.detail.c_str(), XBFONT_TRUNCATED,
-		                  right - textX);
+		m_pFont->DrawText(textX, y + (rowHeight - 8.0f) * 0.5f, color, entry.text.c_str(),
+		                  XBFONT_CENTER_Y | XBFONT_TRUNCATED, right - textX);
 		y += rowHeight;
 	}
 }
 
-void CXboxLive::RenderFriends(float top, float bottom, float lineHeight)
+void CXboxLive::RenderFriends(float x, float right, float top, float bottom, float lineHeight)
 {
-	float x = m_fX + 8.0f;
-	float right = m_fX + m_fWidth - 8.0f;
 	const std::vector<SLiveFriend> &friends = g_liveSession.m_friends;
-	float hintY = bottom - lineHeight;
-	m_pFont->DrawText(x, hintY, g_colorScheme.DIALOG_TEXTCOLOR, L"A: Options     Y: Add Friend     B: Back",
-	                  XBFONT_TRUNCATED, right - x);
-	bottom = hintY - 6.0f;
 	if (friends.size() == 0)
 	{
-		m_pFont->DrawText(x, top, g_colorScheme.DIALOG_TEXTCOLOR, L"No friends yet. Press Y to add one.",
-		                  XBFONT_TRUNCATED, right - x);
+		DrawWrapped(x, top, right - x, g_colorScheme.DIALOG_TEXTCOLOR, L"No friends yet. Add one with the Y button.", 3,
+		            lineHeight);
 		return;
 	}
-	float rowHeight = lineHeight * 2.0f + 8.0f;
+	float rowHeight = lineHeight + 10.0f;
 	int visible = (int)((bottom - top) / rowHeight);
 	if (visible < 1)
 		visible = 1;
@@ -835,30 +1017,115 @@ void CXboxLive::RenderFriends(float top, float bottom, float lineHeight)
 		const SLiveFriend &item = friends[i];
 		BOOL selected = i == m_nFriend;
 		if (selected)
-			DrawGradientRect(x - 2.0f, y - 2.0f, right - x, rowHeight - 4.0f, g_colorScheme.OPTION_ACTIVEBACKCOLOR,
+			DrawGradientRect(x - 2.0f, y - 2.0f, right - x + 2.0f, rowHeight - 4.0f, g_colorScheme.OPTION_ACTIVEBACKCOLOR,
 			                 g_colorScheme.DIALOG_BACKCOLOR, FALSE, g_colorScheme.OPTION_ACTIVEBACKCOLOR);
-		// A dot: lit when they're online.
+		// A dot: lit when they're online, the caption's color when they want
+		// something (a request, an invite).
 		float dot = lineHeight * 0.4f;
 		BOOL online = (item.state & LIVE_FRIEND_ONLINE) != 0;
-		DrawRect(x + 4.0f, y + (lineHeight - dot) * 0.5f, dot, dot, g_colorScheme.DIALOG_BORDERCOLOR,
-		         online ? 0xFF40E040 : 0xFF404040, 1.0f, 1);
+		BOOL asking = (item.state & (LIVE_FRIEND_RECEIVED_REQUEST | LIVE_FRIEND_RECEIVED_INVITE)) != 0;
+		float middle = y + (rowHeight - 8.0f) * 0.5f;
+		DrawRect(x + 4.0f, middle - dot * 0.5f, dot, dot, g_colorScheme.DIALOG_BORDERCOLOR,
+		         asking ? g_colorScheme.CAPTION_TEXTCOLOR : online ? 0xFF40E040 : 0xFF404040, 1.0f, 1);
 		float textX = x + dot + 14.0f;
 		DWORD color = selected ? g_colorScheme.OPTION_ACTIVETEXTCOLOR : g_colorScheme.OPTION_TEXTCOLOR;
-		m_pFont->DrawText(textX, y, color, GamertagOf(item.gamertag).c_str(), XBFONT_TRUNCATED, right - textX);
-		DWORD statusColor = (item.state & (LIVE_FRIEND_RECEIVED_REQUEST | LIVE_FRIEND_RECEIVED_INVITE))
-		                        ? g_colorScheme.CAPTION_TEXTCOLOR
-		                        : g_colorScheme.DIALOG_TEXTCOLOR;
-		m_pFont->DrawText(textX, y + lineHeight, statusColor, g_liveSession.FriendStatus(item).c_str(),
-		                  XBFONT_TRUNCATED, right - textX);
+		m_pFont->DrawText(textX, middle, color, GamertagOf(item.gamertag).c_str(), XBFONT_CENTER_Y | XBFONT_TRUNCATED,
+		                  right - textX);
 		y += rowHeight;
 	}
 }
 
+void CXboxLive::RenderDetails(float x, float y, float width, float height, float lineHeight)
+{
+	DrawRect(x, y, width, height, g_colorScheme.DIALOG_INNER_BORDERCOLOR, g_colorScheme.DIALOG_INNER_BACKCOLOR, 1.0f, 1);
+	float pad = 10.0f;
+	float left = x + pad;
+	float inner = width - pad * 2.0f;
+	float top = y + pad;
+	float bottom = y + height - pad;
+
+	// What's selected: its picture, name and what it is.
+	IDirect3DTexture8 *icon = NULL;
+	std::wstring title, text;
+	DWORD textColor = g_colorScheme.DIALOG_TEXTCOLOR;
+	if (m_bFriendsView)
+	{
+		icon = g_pDashLiveAccount != NULL ? g_pDashLiveAccount : m_pLiveIcon;
+		if (m_nFriend >= 0 && m_nFriend < (int)g_liveSession.m_friends.size())
+		{
+			const SLiveFriend &item = g_liveSession.m_friends[m_nFriend];
+			title = GamertagOf(item.gamertag);
+			text = g_liveSession.FriendStatus(item);
+			if (item.state & (LIVE_FRIEND_RECEIVED_REQUEST | LIVE_FRIEND_RECEIVED_INVITE))
+				textColor = g_colorScheme.CAPTION_TEXTCOLOR;
+		}
+		else
+		{
+			title = L"Friends";
+			text = L"Ask someone to be your friend with the Y button.";
+		}
+	}
+	else if (m_nSelected >= 0 && m_nSelected < (int)m_entries.size())
+	{
+		const SEntry &entry = m_entries[m_nSelected];
+		icon = EntryIcon(m_nSelected);
+		title = entry.text;
+		switch (entry.kind)
+		{
+		case ENTRY_FRIENDS:
+			text = L"See who's online, answer friend requests and game invites, and add friends.";
+			break;
+		case ENTRY_SIGN_OUT:
+			text = L"Sign " + GamertagOf(g_liveSession.m_account.gamertag) + L" out of Xbox Live.";
+			break;
+		case ENTRY_ACCOUNT:
+		{
+			BOOL signedIn = g_liveSession.IsSignedIn(entry.account);
+			text = signedIn ? L"Signed in. " : L"";
+			// (The drive, without the "Signed in" ListEntries put first.)
+			std::wstring where = entry.detail;
+			if (where.compare(0, 11, L"Signed in, ") == 0)
+				where = where.substr(11);
+			size_t comma = where.find(L", passcode");
+			BOOL passcode = comma != std::wstring::npos;
+			if (passcode)
+				where = where.substr(0, comma);
+			text += L"On the " + where + L".";
+			if (passcode)
+				text += L" Protected by a passcode.";
+			if (!signedIn)
+				text += L" Press A to sign in, X for its options.";
+			break;
+		}
+		default:
+			text = entry.detail + L".";
+			break;
+		}
+	}
+	float iconSize = 64.0f;
+	ScaleToScreen(NULL, &iconSize, NULL, NULL, FALSE);
+	if (icon != NULL)
+		DrawTexture(icon, left, top, iconSize, iconSize, 1.0f, NULL, 0.0f, NULL);
+	float titleX = icon != NULL ? left + iconSize + 10.0f : left;
+	m_pFont->DrawText(titleX, top + iconSize * 0.5f, g_colorScheme.CAPTION_TEXTCOLOR, title.c_str(),
+	                  XBFONT_CENTER_Y | XBFONT_TRUNCATED, left + inner - titleX);
+	float textY = top + iconSize + 8.0f;
+	float liveTop = y + height * 0.55f;
+	DrawWrapped(left, textY, inner, textColor, text, (int)((liveTop - 8.0f - textY) / lineHeight), lineHeight);
+
+	// Live Today, under a line.
+	m_pFont->DrawText(left, liveTop, g_colorScheme.CAPTION_TEXTCOLOR, L"Live Today", 0, 0.0f);
+	DrawRect(left, liveTop + lineHeight + 1.0f, inner, 1.0f, g_colorScheme.DIALOG_INNER_BORDERCOLOR,
+	         g_colorScheme.DIALOG_INNER_BORDERCOLOR, 1.0f, 1);
+	RenderStatus(left, liveTop + lineHeight + 6.0f, inner, bottom, lineHeight);
+}
+
 void CXboxLive::RenderPasscode(float lineHeight)
 {
-	float width = 360.0f, height = 150.0f;
+	float width = 380.0f, height = 170.0f;
 	float x = (640.0f - width) * 0.5f, y = (480.0f - height) * 0.5f;
 	ScaleToScreen(&x, &width, &y, &height, TRUE);
+	DimScreen(0.5f);
 	DrawBevelBox(x, y, width, height, g_colorScheme.DIALOG_BORDERCOLOR, g_colorScheme.DIALOG_BACKCOLOR, 1.0f, 1);
 	std::wstring title = L"Passcode for " + GamertagOf(m_passcodeAccount.gamertag);
 	m_pFont->DrawText(x + width * 0.5f, y + 10.0f, g_colorScheme.CAPTION_TEXTCOLOR, title.c_str(), XBFONT_CENTER_X,
@@ -877,7 +1144,68 @@ void CXboxLive::RenderPasscode(float lineHeight)
 			                  XBFONT_CENTER_X | XBFONT_CENTER_Y, 0.0f);
 	}
 	m_pFont->DrawText(x + width * 0.5f, boxesY + box + 12.0f, g_colorScheme.DIALOG_TEXTCOLOR,
-	                  L"D-pad, X, Y and the triggers. B: cancel", XBFONT_CENTER_X, 0.0f);
+	                  L"Enter it with the d-pad, X, Y and the triggers", XBFONT_CENTER_X, 0.0f);
+	std::vector<SHint> hints(1);
+	hints[0].button = L"B";
+	hints[0].text = L"Cancel";
+	float hintsY = y + height - 8.0f - lineHeight * 0.5f;
+	float hintsWidth = RenderHints(hints, 0.0f, -10000.0f);   // (measured)
+	RenderHints(hints, x + (width - hintsWidth) * 0.5f, hintsY);
+}
+
+float CXboxLive::RenderHints(const std::vector<SHint> &hints, float x, float y)
+{
+	float start = x;
+	BOOL draw = y > -1000.0f;
+	for (size_t i = 0; i < hints.size(); i++)
+	{
+		if (m_pButtonFont != NULL)
+		{
+			if (draw)
+				m_pButtonFont->DrawText(x, y, 0xFFFFFFFF, hints[i].button, XBFONT_CENTER_Y, 0.0f);
+			x += m_pButtonFont->GetTextWidth(hints[i].button) + 5.0f;
+		}
+		else
+		{
+			// (No XboxDings: the button's letter.)
+			static const wchar_t *const letters[] = {L"A:", L"B:", L"X:", L"Y:"};
+			int index = hints[i].button[0] >= L'A' && hints[i].button[0] <= L'D' ? hints[i].button[0] - L'A' : 0;
+			if (draw)
+				m_pFont->DrawText(x, y, g_colorScheme.DIALOG_TEXTCOLOR, letters[index], XBFONT_CENTER_Y, 0.0f);
+			x += m_pFont->GetTextWidth(letters[index]) + 5.0f;
+		}
+		if (draw)
+			m_pFont->DrawText(x, y, g_colorScheme.DIALOG_TEXTCOLOR, hints[i].text.c_str(), XBFONT_CENTER_Y, 0.0f);
+		x += m_pFont->GetTextWidth(hints[i].text.c_str());
+		if (i + 1 < hints.size())
+			x += 28.0f;
+	}
+	return x - start;
+}
+
+IDirect3DTexture8 *CXboxLive::EntryIcon(int i) const
+{
+	if (i < 0 || i >= (int)m_entries.size())
+		return g_pDashLiveAccount != NULL ? g_pDashLiveAccount : m_pLiveIcon;
+	// (The account picture for all but the network settings; the skin's
+	// Live Update globe only when the MS dashboard's picture isn't there.)
+	IDirect3DTexture8 *account = g_pDashLiveAccount != NULL ? g_pDashLiveAccount : m_pLiveIcon;
+	if (m_entries[i].kind == ENTRY_NETWORK && m_pNetworkIcon != NULL)
+		return m_pNetworkIcon;
+	return account;
+}
+
+const wchar_t *CXboxLive::GroupHeading(int i) const
+{
+	if (i < 0 || i >= (int)m_entries.size())
+		return NULL;
+	EntryKind kind = m_entries[i].kind;
+	EntryKind before = i > 0 ? m_entries[i - 1].kind : ENTRY_FRIENDS;
+	if (kind == ENTRY_ACCOUNT && (i == 0 || before != ENTRY_ACCOUNT))
+		return L"Accounts";
+	if (kind == ENTRY_NEW_ACCOUNT)
+		return L"More";
+	return NULL;
 }
 
 BOOL CXboxLive::Render()
@@ -886,30 +1214,98 @@ BOOL CXboxLive::Render()
 		return TRUE;
 	DimScreen(0.3f);
 	DrawRect(m_fX, m_fY, m_fWidth, m_fHeight, g_colorScheme.DIALOG_BORDERCOLOR, g_colorScheme.DIALOG_BACKCOLOR, 1.0f, 1);
+	// The selection's picture, faint behind it all (as the Control Panel's).
+	IDirect3DTexture8 *watermark = EntryIcon(m_bFriendsView ? -1 : m_nSelected);
+	if (watermark != NULL)
+		DrawTexture(watermark, m_fX + 2.0f, m_fY + 2.0f, m_fWidth - 4.0f, m_fHeight - 4.0f, 0.12f, NULL, 0.0f, NULL);
 	m_pFont->SetScaleFactors(g_pSettings->m_fFontScale, g_pSettings->m_fFontScale);
 	float lineHeight = m_pFont->m_fFontHeight * m_pFont->m_fScaleFactorY;
 
-	// The caption.
-	DrawRect(m_fX + 2.0f, m_fY + 2.0f, m_fWidth - 4.0f, lineHeight + 8.0f, g_colorScheme.DIALOG_BORDERCOLOR,
+	// The caption: where this is, and on the right who's signed in.
+	float captionHeight = lineHeight + 8.0f;
+	DrawRect(m_fX + 2.0f, m_fY + 2.0f, m_fWidth - 4.0f, captionHeight, g_colorScheme.DIALOG_BORDERCOLOR,
 	         g_colorScheme.DIALOG_BACKCOLOR, 1.0f, 1);
-	std::wstring caption = L"Xbox Live";
-	if (m_bFriendsView)
-		caption += L": Friends of " + GamertagOf(g_liveSession.m_account.gamertag);
-	m_pFont->DrawText(m_fX + 8.0f, m_fY + 6.0f + lineHeight * 0.5f, g_colorScheme.CAPTION_TEXTCOLOR, caption.c_str(),
-	                  XBFONT_CENTER_Y, 0.0f);
+	float captionY = m_fY + 6.0f + lineHeight * 0.5f;
+	m_pFont->DrawText(m_fX + 8.0f, captionY, g_colorScheme.CAPTION_TEXTCOLOR,
+	                  m_bFriendsView ? L"Xbox Live: Friends" : L"Xbox Live", XBFONT_CENTER_Y, 0.0f);
+	if (g_liveSession.m_state == CLiveSession::SIGNED_IN || g_liveSession.m_state == CLiveSession::SIGNING_IN)
+	{
+		std::wstring who = GamertagOf(g_liveSession.m_account.gamertag);
+		float whoRight = m_fX + m_fWidth - 10.0f;
+		m_pFont->DrawText(whoRight, captionY, g_colorScheme.OPTION_TEXTCOLOR, who.c_str(), XBFONT_RIGHT | XBFONT_CENTER_Y,
+		                  0.0f);
+		float dot = lineHeight * 0.4f;
+		BOOL online = g_liveSession.m_state == CLiveSession::SIGNED_IN && !g_liveSession.m_bAppearOffline;
+		DrawRect(whoRight - m_pFont->GetTextWidth(who.c_str()) - dot - 8.0f, captionY - dot * 0.5f, dot, dot,
+		         g_colorScheme.DIALOG_BORDERCOLOR, online ? 0xFF40E040 : 0xFF808080, 1.0f, 1);
+	}
 
-	// The status (Live Today), then the entries or the friends.
-	float statusY = m_fY + lineHeight + 18.0f;
-	float statusHeight = lineHeight * 3.0f + 10.0f;
-	DrawRect(m_fX + 6.0f, statusY - 4.0f, m_fWidth - 12.0f, statusHeight, g_colorScheme.DIALOG_INNER_BORDERCOLOR,
-	         g_colorScheme.DIALOG_INNER_BACKCOLOR, 1.0f, 1);
-	RenderStatus(m_fX + 12.0f, statusY, m_fWidth - 24.0f, lineHeight);
-	float top = statusY + statusHeight + 6.0f;
-	float bottom = m_fY + m_fHeight - 8.0f;
+	// The buttons along the bottom, under a line.
+	float buttonHeight = lineHeight;
+	if (m_pButtonFont != NULL && m_pButtonFont->m_fFontHeight * m_pButtonFont->m_fScaleFactorY > buttonHeight)
+		buttonHeight = m_pButtonFont->m_fFontHeight * m_pButtonFont->m_fScaleFactorY;
+	float hintsY = m_fY + m_fHeight - 6.0f - buttonHeight * 0.5f;
+	float lineY = m_fY + m_fHeight - buttonHeight - 12.0f;
+	DrawRect(m_fX + 6.0f, lineY, m_fWidth - 12.0f, 1.0f, g_colorScheme.DIALOG_INNER_BORDERCOLOR,
+	         g_colorScheme.DIALOG_INNER_BORDERCOLOR, 1.0f, 1);
+	std::vector<SHint> hints;
+	SHint hint;
 	if (m_bFriendsView)
-		RenderFriends(top, bottom, lineHeight);
+	{
+		if (g_liveSession.m_friends.size() != 0)
+		{
+			hint.button = L"A";
+			hint.text = L"Options";
+			hints.push_back(hint);
+		}
+		hint.button = L"D";
+		hint.text = L"Add Friend";
+		hints.push_back(hint);
+	}
+	else if (m_nSelected >= 0 && m_nSelected < (int)m_entries.size())
+	{
+		const SEntry &entry = m_entries[m_nSelected];
+		hint.button = L"A";
+		switch (entry.kind)
+		{
+		case ENTRY_FRIENDS:
+			hint.text = L"Friends";
+			break;
+		case ENTRY_SIGN_OUT:
+			hint.text = L"Sign Out";
+			break;
+		case ENTRY_ACCOUNT:
+			hint.text = g_liveSession.IsSignedIn(entry.account) || g_liveSession.m_state == CLiveSession::SIGNING_IN
+			                ? L"Options"
+			                : L"Sign In";
+			break;
+		default:
+			hint.text = L"Open";
+			break;
+		}
+		hints.push_back(hint);
+		if (entry.kind == ENTRY_ACCOUNT && hint.text == L"Sign In")
+		{
+			hint.button = L"C";
+			hint.text = L"Options";
+			hints.push_back(hint);
+		}
+	}
+	hint.button = L"B";
+	hint.text = L"Back";
+	hints.push_back(hint);
+	RenderHints(hints, m_fX + 14.0f, hintsY);
+
+	// The list on the left, the selection's details and Live Today on the
+	// right (as the MS dashboard's Xbox Live pages are laid out).
+	float top = m_fY + captionHeight + 12.0f;
+	float bottom = lineY - 8.0f;
+	float split = m_fX + m_fWidth * 0.5f;
+	if (m_bFriendsView)
+		RenderFriends(m_fX + 10.0f, split - 6.0f, top, bottom, lineHeight);
 	else
-		RenderEntries(top, bottom, lineHeight);
+		RenderEntries(m_fX + 10.0f, split - 6.0f, top, bottom, lineHeight);
+	RenderDetails(split + 6.0f, top - 4.0f, m_fX + m_fWidth - 8.0f - (split + 6.0f), bottom - top + 4.0f, lineHeight);
 
 	if (m_bMenuShown)
 		m_menu.Render();
@@ -978,6 +1374,9 @@ void RenderLiveNotice(CXBFont *font)
 	ScaleToScreen(NULL, &unitX, NULL, &unitY, TRUE);
 	float x = screenX + screenWidth - 36.0f * unitX - width;
 	float y = screenY + screenHeight - 36.0f * unitY - (lineHeight + 12.0f);
+	// (Over the Xbox Live screen: above its buttons.)
+	if (g_pXboxLive != NULL && g_pXboxLive->IsOpen())
+		y = g_pXboxLive->m_fY + g_pXboxLive->m_fHeight - lineHeight * 2.0f - 40.0f;
 	DWORD a = (DWORD)(alpha * 255.0f) << 24;
 	DrawRect(x, y, width, lineHeight + 12.0f, (g_colorScheme.DIALOG_BORDERCOLOR & 0x00FFFFFF) | a,
 	         (g_colorScheme.DIALOG_BACKCOLOR & 0x00FFFFFF) | (DWORD)(alpha * 230.0f) << 24, 1.0f, 1);

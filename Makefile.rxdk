@@ -126,7 +126,7 @@ ALL_OBJS := $(OBJS) $(SUPPORT_OBJS) $(TP_OBJS)
 # SDK libraries, in RXDK's link order: libcompat whole-archive ahead of everything
 # (its PIII-safe memmove/fabs/... must beat compiler-rt's), the device libraries,
 # xAPI, the runtimes, and the kernel import library last.
-SDK_LIBS := libd3dx8 libxgraphics libd3d8 libdsound libxact libxmv libxonline libxneto libxapi libcpp libc libkernel
+SDK_LIBS := libd3dx8 libxgraphics libd3d8 libdsound libxact libxmv libxnet libxapi libcpp libc libkernel
 LINK_LIBS := -Wl,--whole-archive $(SDK_LIB)/libcompat$(D).lib -Wl,--no-whole-archive \
 	$(patsubst %,$(SDK_LIB)/%$(D).lib,$(SDK_LIBS)) $(BUILTINS)
 

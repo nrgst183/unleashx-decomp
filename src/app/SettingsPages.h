@@ -596,6 +596,8 @@ public:
 		ITEM_NEWSFEED_INTERVAL,
 		ITEM_NEWSFEED_CONTINUOUS,
 		ITEM_NEWSFEED_SEPARATOR,
+		ITEM_LIVE_HEADER,          // (not in the original)
+		ITEM_LIVE_LAUNCH_GAMES,    // (not in the original) <LiveLaunchGames>
 		ITEM_SAVE_HEADER,
 		ITEM_SAVE,
 		ITEM_RESET,

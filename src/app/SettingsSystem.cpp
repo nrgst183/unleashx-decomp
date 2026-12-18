@@ -175,6 +175,10 @@ HRESULT CSystemSetting::Init(CXBFont *font)
 	AddItem(GetString(STR_SEPARATOR), settings->m_szNewsfeedSeparator, ITEM_NEWSFEED_SEPARATOR, FALSE,
 	        settings->m_bNewsfeedEnable);
 
+	AddItem(L"Xbox Live", L"", ITEM_LIVE_HEADER, TRUE, TRUE);
+	AddItem(L"Launch Games From Invites", prefs.m_bLiveLaunchGames ? L"Yes" : L"No", ITEM_LIVE_LAUNCH_GAMES, FALSE,
+	        TRUE);
+
 	AddItem(GetString(STR_SAVE), L"", ITEM_SAVE_HEADER, TRUE, TRUE);
 	AddItem(GetString(STR_SAVE), L"", ITEM_SAVE, FALSE, TRUE);
 	AddItem(GetString(STR_RESET), L"(Cancel changes)", ITEM_RESET, FALSE, TRUE);
@@ -493,6 +497,7 @@ HRESULT CSystemSetting::HandleInput(int *action, SGamepadState **pad)
 	case ITEM_AUTO_RENAME:
 	case ITEM_AUTO_PATCH:
 	case ITEM_AUTO_FLICKER_PATCH:
+	case ITEM_LIVE_LAUNCH_GAMES:
 	case ITEM_ABORT_ON_ERROR:
 	case ITEM_ALLOW_UNINSTALL:
 	case ITEM_ALLOW_ITEM_EDIT:
@@ -719,6 +724,10 @@ BOOL CSystemSetting::Save()
 			case ITEM_AUTO_FLICKER_PATCH:
 				name = "AutoFlickerPatch";
 				flag = &prefs.m_bAutoFlickerPatch;
+				break;
+			case ITEM_LIVE_LAUNCH_GAMES:
+				name = "LiveLaunchGames";
+				flag = &prefs.m_bLiveLaunchGames;
 				break;
 			case ITEM_ABORT_ON_ERROR:
 				name = "AbortOnError";

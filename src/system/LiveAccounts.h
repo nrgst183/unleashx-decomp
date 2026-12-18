@@ -37,8 +37,19 @@ HRESULT WriteHardDiskLiveAccount(const SLiveAccount *account);
 HRESULT DeleteHardDiskLiveAccount(const SLiveAccount *account);
 // Puts an account on the memory unit mounted as drive (its XAPI letter),
 // replacing the one there; NULL leaves it without one.
-// Not used (LIVE_ACCOUNTS_ON_UNITS is 0): in xemu it overwrote the unit's
-// first sector with garbage, destroying its file system. Whether that's
-// xemu's or this library's doing needs a real Xbox to tell.
+// Not written yet (E_NOTIMPL; LIVE_ACCOUNTS_ON_UNITS is 0). RXDK's library
+// did it before, but in xemu that overwrote the unit's first sector with
+// garbage, destroying its file system.
 HRESULT WriteMemoryUnitLiveAccount(char drive, const SLiveAccount *account);
+
+// What the console asks Xbox Live's machine account service for its machine
+// account with: its serial number (12 digits) and its online key. FALSE on
+// a console without them (a development kit, or the Windows build).
+BOOL ReadMachineServiceIdentity(char serial[13], BYTE key[16]);
+// The console's machine account (config sector 1), key decrypted; FALSE if
+// it has none.
+BOOL ReadMachineAccount(SLiveAccount *account);
+// Keeps the console's machine account (config sector 1, signed as retail
+// signs it), as the machine account service gave it.
+BOOL WriteMachineAccount(const SLiveAccount *account);
 #define LIVE_ACCOUNTS_ON_UNITS 0

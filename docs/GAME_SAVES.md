@@ -259,23 +259,19 @@ name table (`CXipArchive::FindItem`), which the original's reader ignores.
 - **Delete**: one account (on it), or the whole row (on the row). Asks
   first.
 - **Memory units are only read.** Writing an account to a unit (copying
-  one there, or deleting a unit's) is turned off and says so: in xemu it
+  one there, or deleting a unit's) is turned off and says so: it isn't
+  written yet. (RXDK's Xbox Live library did it before, and in xemu that
   overwrote the unit's first sector with garbage, destroying its file
-  system, and only a real Xbox can tell whether that's xemu or the
-  library. `LIVE_ACCOUNTS_ON_UNITS` in `src/system/LiveAccounts.h` turns it
-  on.
+  system.) `LIVE_ACCOUNTS_ON_UNITS` in `src/system/LiveAccounts.h` is the
+  switch for it.
 
-How (`src/system/LiveAccounts.cpp`): the hard disk's accounts are in the
-network configuration sectors, a unit's in its volume metadata, each
-checked with an HMAC. The XDK's Xbox Live library reads and writes them in
-its `users.cpp`, as members of its `CXo` object, which they only use for
-the configuration volume's handle. They're called on a stand-in object
-with that handle (`XNetOpenConfigVolume`), without starting Xbox Live; the
-RXDK build links `libxonline` (all of it, for signing in:
-[Xbox Live](XBOX_LIVE.md)). The library's names are Microsoft C++ ones and the
-dash is built with the other mangling, so they're bound by name with
-clang's assembler labels: the RXDK build only. The Windows and VC7.1
-builds have no accounts.
+How (`src/system/LiveAccounts.cpp`): the accounts are kept as a retail
+Xbox keeps them, by the dash's own Xbox Live client
+(`src/live/XlAccounts.cpp`, [Xbox Live](XBOX_LIVE.md#the-account-store)),
+so they're the same ones the MS dashboards and games see. The hard disk's
+are in the config area at the start of the disk (an index, then one
+account per sector), a unit's in its volume metadata, each checked with an
+HMAC and its key encrypted. The Windows and VC7.1 builds have no accounts.
 
 ## Testing
 

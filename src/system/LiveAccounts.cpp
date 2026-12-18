@@ -1,139 +1,180 @@
 // (Not in the original.) Xbox Live accounts on the hard disk and the memory
-// units (LiveAccounts.h).
+// units (LiveAccounts.h), kept as a retail Xbox keeps them, so they're the
+// same accounts the MS dashboards and games see: the store itself is the
+// dash's own Xbox Live client's (src/live/XlAccounts.cpp); this gives it
+// the hard disk's config area (partition 0, read and written a sector at a
+// time) and the console's hard disk key, and reads the memory units'
+// metadata.
 //
-// The XDK's Xbox Live library keeps these in its CXo object: the hard
-// disk's accounts in the network configuration sectors (each signed with an
-// HMAC, the account's key encrypted with the console's hard disk key), a
-// memory unit's in the unit's volume metadata. Those functions (users.cpp in
-// the library) only use the object for the configuration volume's handle,
-// at +0x20, which the library's XOnlineStartup opens with
-// XNetOpenConfigVolume. So they're called here on a stand-in object holding
-// just that handle, without starting Xbox Live. (The rest of the library,
-// for signing in, is LiveSession.cpp's.)
+// (This used to call RXDK's Xbox Live library, a March 2002 pre-release
+// whose store is laid out differently: it listed none of a retail console's
+// accounts, and adding one could overwrite the retail index.)
 #include "LiveAccounts.h"
 
 #include <cstring>
 
-// (The RXDK build only: these bind the library's functions by name with
-// clang's assembler labels. The Windows and the VC7.1 builds have none.)
+#include "../live/XlAccounts.h"
+#include "../live/XlCrypto.h"
+#include "../live/XlKerberos.h"
+
+typedef char LiveAccountSizeCheck[sizeof(SLiveAccount) == XL_USER_SIZE ? 1 : -1];
+
 #if !defined(UX_WIN32) && defined(__clang__)
 
-// The library's CXo functions, by their (Microsoft C++) names: the dash is
-// built with the other C++ name mangling, so they're bound by name and
-// called as __thiscall with the object first.
-struct SXo
-{
-	BYTE unknown00[0x20];
-	HANDLE configVolume;      // +0x20
-	BYTE unknown24[0x100];    // (unused by these; room to spare)
-};
-#define XO_THISCALL __attribute__((thiscall))
-long XO_THISCALL XoGetUsersFromHD(SXo *xo, void *users, unsigned long *count)
-	__asm__("?_XOnlineGetUsersFromHD@CXo@@QAEJPAUXONLINE_USER@@PAK@Z");
-long XO_THISCALL XoAddUserToHD(SXo *xo, void *user) __asm__("?_XOnlineAddUserToHD@CXo@@QAEJPAUXONLINE_USER@@@Z");
-long XO_THISCALL XoRemoveUserFromHD(SXo *xo, void *user)
-	__asm__("?_XOnlineRemoveUserFromHD@CXo@@QAEJPAUXONLINE_USER@@@Z");
-long XO_THISCALL XoGetUserFromMU(SXo *xo, unsigned long port, unsigned long slot, void *user)
-	__asm__("?_XOnlineGetUserFromMU@CXo@@QAEJKKPAUXONLINE_USER@@@Z");
-long XO_THISCALL XoSetUserInMU(SXo *xo, char drive, void *user)
-	__asm__("?_XOnlineSetUserInMU@CXo@@QAEJDPAUXONLINE_USER@@@Z");
+#include "../common/XboxKernel.h"
 
-extern "C" HANDLE __stdcall XNetOpenConfigVolume();
-extern "C" void __stdcall XNetCloseConfigVolume(HANDLE volume);
+extern "C" DWORD __stdcall XReadMUMetaData(DWORD port, DWORD slot, void *buffer, DWORD offset, DWORD length);
 
-// A stand-in CXo with the configuration volume open, for the hard disk's.
-class CLiveUsers
+// The config area: sector n is at byte (n + 8) * 512 of partition 0.
+class CHardDiskConfig : public XlSectorStore
 {
 public:
-	CLiveUsers()
+	CHardDiskConfig() : m_hDisk(INVALID_HANDLE_VALUE)
 	{
-		memset(&m_xo, 0, sizeof(m_xo));
-		m_xo.configVolume = XNetOpenConfigVolume();
+		ANSI_STRING name;
+		RtlInitAnsiString(&name, "\\Device\\Harddisk0\\Partition0");
+		OBJECT_ATTRIBUTES attributes = {NULL, &name, OBJ_CASE_INSENSITIVE};
+		IO_STATUS_BLOCK status;
+		HANDLE disk;
+		if (NtOpenFile(&disk, GENERIC_READ | GENERIC_WRITE | SYNCHRONIZE, &attributes, &status,
+		               FILE_SHARE_READ | FILE_SHARE_WRITE, FILE_SYNCHRONOUS_IO_NONALERT) >= 0)
+			m_hDisk = disk;
 	}
-	~CLiveUsers()
+	~CHardDiskConfig()
 	{
 		if (IsOpen())
-			XNetCloseConfigVolume(m_xo.configVolume);
+			NtClose(m_hDisk);
 	}
 	BOOL IsOpen() const
 	{
-		return m_xo.configVolume != NULL && m_xo.configVolume != INVALID_HANDLE_VALUE;
+		return m_hDisk != INVALID_HANDLE_VALUE;
 	}
-	SXo m_xo;
+	bool ReadSector(unsigned sector, uint8_t raw[XL_SECTOR_SIZE])
+	{
+		DWORD done = 0;
+		return Seek(sector) && ReadFile(m_hDisk, raw, XL_SECTOR_SIZE, &done, NULL) && done == XL_SECTOR_SIZE;
+	}
+	bool WriteSector(unsigned sector, const uint8_t raw[XL_SECTOR_SIZE])
+	{
+		DWORD done = 0;
+		return Seek(sector) && WriteFile(m_hDisk, raw, XL_SECTOR_SIZE, &done, NULL) && done == XL_SECTOR_SIZE;
+	}
+
+private:
+	bool Seek(unsigned sector)
+	{
+		// (Only the config area: its first 24 sectors.)
+		if (!IsOpen() || sector >= 24)
+			return false;
+		LARGE_INTEGER at;
+		at.QuadPart = (LONGLONG)(sector + 8) * XL_SECTOR_SIZE;
+		return SetFilePointerEx(m_hDisk, at, NULL, FILE_BEGIN) != FALSE;
+	}
+
+	HANDLE m_hDisk;
 };
 
-static void *User(const SLiveAccount *account)
+// The index's IVs. (Not XNetRandom: it hangs until the network is
+// started.) SHA-1 of the performance counter, the time and a count.
+static void RandomBytes(uint8_t *out, size_t length)
 {
-	return (void *)const_cast<SLiveAccount *>(account);
+	static DWORD s_count;
+	while (length > 0)
+	{
+		struct
+		{
+			LARGE_INTEGER counter;
+			DWORD ticks;
+			DWORD count;
+		} seed;
+		QueryPerformanceCounter(&seed.counter);
+		seed.ticks = GetTickCount();
+		seed.count = ++s_count;
+		uint8_t digest[20];
+		XlSha1Digest(&seed, sizeof(seed), digest);
+		size_t n = length < sizeof(digest) ? length : sizeof(digest);
+		memcpy(out, digest, n);
+		out += n;
+		length -= n;
+	}
 }
 
 int ReadHardDiskLiveAccounts(SLiveAccount *accounts)
 {
-	CLiveUsers users;
-	if (!users.IsOpen())
+	CHardDiskConfig config;
+	if (!config.IsOpen())
 		return -1;
-	// (The library clears room for 8 and fills in up to that many.)
-	unsigned long count = 0;
-	if (XoGetUsersFromHD(&users.m_xo, User(accounts), &count) < 0)
-		return -1;
-	return (int)(count > LIVE_ACCOUNTS_ON_HARD_DISK ? LIVE_ACCOUNTS_ON_HARD_DISK : count);
+	return XlGetHardDiskUsers(&config, XboxHDKey, (uint8_t *)accounts);
 }
 
 BOOL ReadMemoryUnitLiveAccount(DWORD port, DWORD slot, SLiveAccount *account)
 {
-	SXo xo;
-	memset(&xo, 0, sizeof(xo));
-	if (XoGetUserFromMU(&xo, port, slot, User(account)) < 0)
+	memset(account, 0, sizeof(*account));
+	uint8_t record[XL_USER_RECORD_SIZE];
+	if ((LONG)XReadMUMetaData(port, slot, record, 80, XL_USER_RECORD_SIZE) < 0)
 		return FALSE;
-	// An emptied unit (WriteMemoryUnitLiveAccount with NULL) holds a
-	// valid record without a gamertag.
+	if (!XlUserFromMemoryUnitRecord(record, port * 2 + slot, (uint8_t *)account))
+		return FALSE;
+	// An emptied unit holds a record without a gamertag.
 	return account->gamertag[0] != 0;
 }
 
 HRESULT WriteHardDiskLiveAccount(const SLiveAccount *account)
 {
-	CLiveUsers users;
-	if (!users.IsOpen())
+	CHardDiskConfig config;
+	if (!config.IsOpen())
 		return E_FAIL;
 	SLiveAccount copy = *account;
 	copy.options &= ~LIVE_ACCOUNT_MU_BITS;   // (it's the hard disk's now)
 	copy.hr = S_OK;
-	// The same account replaced.
-	SLiveAccount existing[LIVE_ACCOUNTS_ON_HARD_DISK];
-	unsigned long count = 0;
-	if (XoGetUsersFromHD(&users.m_xo, User(existing), &count) >= 0)
-	{
-		for (unsigned long i = 0; i < count && i < LIVE_ACCOUNTS_ON_HARD_DISK; i++)
-		{
-			if (existing[i].xuid == copy.xuid)
-				XoRemoveUserFromHD(&users.m_xo, User(&existing[i]));
-		}
-	}
-	return XoAddUserToHD(&users.m_xo, User(&copy));
+	return (HRESULT)XlAddHardDiskUser(&config, XboxHDKey, (const uint8_t *)&copy, RandomBytes);
 }
 
 HRESULT DeleteHardDiskLiveAccount(const SLiveAccount *account)
 {
-	CLiveUsers users;
-	if (!users.IsOpen())
+	CHardDiskConfig config;
+	if (!config.IsOpen())
 		return E_FAIL;
-	SLiveAccount copy = *account;
-	return XoRemoveUserFromHD(&users.m_xo, User(&copy));
+	return (HRESULT)XlRemoveHardDiskUser(&config, XboxHDKey, (const uint8_t *)account);
 }
 
-HRESULT WriteMemoryUnitLiveAccount(char drive, const SLiveAccount *account)
+HRESULT WriteMemoryUnitLiveAccount(char, const SLiveAccount *)
 {
-	SLiveAccount copy;
-	memset(&copy, 0, sizeof(copy));
-	if (account != NULL)
-	{
-		copy = *account;
-		copy.options &= ~LIVE_ACCOUNT_MU_BITS;
-		copy.hr = S_OK;
-	}
-	SXo xo;
-	memset(&xo, 0, sizeof(xo));
-	return XoSetUserInMU(&xo, drive, User(&copy));
+	// (Not yet: see LiveAccounts.h.)
+	return E_NOTIMPL;
+}
+
+// EEPROM settings: the serial number and the online key (stored
+// encrypted).
+#define XC_FACTORY_SERIAL_NUMBER 0x100
+#define XC_FACTORY_ONLINE_KEY 0x102
+
+BOOL ReadMachineServiceIdentity(char serial[13], BYTE key[16])
+{
+	memset(serial, 0, 13);
+	ULONG type, length;
+	BYTE stored[16];
+	static const BYTE zeros[16] = {0};
+	// (As the retail library: not on a development kit, nor without a hard
+	// disk key.)
+	if ((XboxHardwareInfo.Flags & 2) != 0 || memcmp(XboxHDKey, zeros, 16) == 0 ||
+	    ExQueryNonVolatileSetting(XC_FACTORY_SERIAL_NUMBER, &type, serial, 12, &length) != 0 ||
+	    ExQueryNonVolatileSetting(XC_FACTORY_ONLINE_KEY, &type, stored, 16, &length) != 0)
+		return FALSE;
+	XlMachineServiceKey(XboxHDKey, stored, key);
+	return TRUE;
+}
+
+BOOL ReadMachineAccount(SLiveAccount *account)
+{
+	CHardDiskConfig config;
+	return config.IsOpen() && XlLoadMachineAccount(&config, XboxHDKey, (uint8_t *)account);
+}
+
+BOOL WriteMachineAccount(const SLiveAccount *account)
+{
+	CHardDiskConfig config;
+	return config.IsOpen() && XlSaveMachineAccount(&config, XboxHDKey, (const uint8_t *)account);
 }
 
 #else
@@ -162,6 +203,24 @@ HRESULT DeleteHardDiskLiveAccount(const SLiveAccount *)
 HRESULT WriteMemoryUnitLiveAccount(char, const SLiveAccount *)
 {
 	return E_NOTIMPL;
+}
+
+BOOL ReadMachineServiceIdentity(char serial[13], BYTE key[16])
+{
+	memset(serial, 0, 13);
+	memset(key, 0, 16);
+	return FALSE;
+}
+
+BOOL ReadMachineAccount(SLiveAccount *account)
+{
+	memset(account, 0, sizeof(*account));
+	return FALSE;
+}
+
+BOOL WriteMachineAccount(const SLiveAccount *)
+{
+	return FALSE;
 }
 
 #endif

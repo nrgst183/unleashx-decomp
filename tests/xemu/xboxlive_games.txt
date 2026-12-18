@@ -1,0 +1,21 @@
+# Starting a game from an Xbox Live game invite
+# (tools/xemu_test.py tests/xemu/xboxlive_games.txt): the installed game for
+# a title id (the menu's XBE items: the title id the folder scan stored,
+# else the XBE's own and alternate ids), and the accepted invite left where
+# the game's Xbox Live library reads it (E:\CACHE\LocalCache08.bin, signed
+# with this Xbox's hard disk key), read back as the game would.
+wait 5000
+# The test disc's own XBE (title id 9e115330), not in the menu, then added.
+livegame 9e115330 none
+menuadd D:\default.xbe
+livegame 9e115330 D:\default.xbe
+# A stored title id whose XBE is gone, and a title that isn't installed.
+menuadd E:\Games\Missing\default.xbe 4d530064
+livegame 4d530064 none
+livegame 12345678 none
+# Inviter's invite (made up with livefake) accepted.
+liveadd LiveTester
+xboxlive
+livefake 0
+liveinvitefile 1
+end

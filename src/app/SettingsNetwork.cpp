@@ -19,6 +19,7 @@
 #include "../skin/Skin.h"
 #include "../skin/SkinColors.h"
 #include "../skin/SkinText.h"
+#include "../system/LiveNet.h"
 #include "../system/LiveSession.h"
 #include "../system/SystemInfo.h"
 #include "../ui/Language.h"
@@ -932,7 +933,9 @@ void CNetworkSetting::UpdateTest()
 		}
 		else if (step == TEST_DNS)
 		{
-			StartHostLookup("macs.xbox.com");
+			// (The machine account service's name, asked of the DNS servers
+			// set, as the client asks it.)
+			LiveDnsStart("MACS.XBOXLIVE.COM");
 		}
 		else if (step == TEST_LIVE)
 		{
@@ -988,8 +991,8 @@ void CNetworkSetting::UpdateTest()
 	}
 	case TEST_DNS:
 	{
-		DWORD address = 0;
-		int found = PollHostLookup(&address);
+		uint32_t address = 0;
+		int found = LiveDnsPoll(&address);
 		if (found > 0)
 		{
 			result = 1;
@@ -1028,7 +1031,7 @@ void CNetworkSetting::UpdateTest()
 	if (result == 0)
 		return;
 	if (step == TEST_DNS)
-		StopHostLookup();
+		LiveDnsStop();
 	m_testState[step] = result > 0 ? TEST_PASSED : TEST_FAILED;
 	m_bTestStepStarted = FALSE;
 	m_nTestStep = result > 0 ? step + 1 : TEST_STEPS;

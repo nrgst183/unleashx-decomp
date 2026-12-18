@@ -64,6 +64,10 @@ struct SOnlineDashLaunch
 // doesn't ask again.
 void MakeOnlineDashLaunch(SOnlineDashLaunch *launch, DWORD reason, const SLiveAccount *account, DWORD port,
                           BOOL passcodeEntered);
+// (Not in the original.) The installed game with that title id (or one
+// its XBE also answers to): the menu's XBE items, the game folders' too;
+// "" if there's none.
+std::string FindGameForTitle(DWORD titleId);
 // Reboots into the online dashboard with it.
 void LaunchOnlineDash(const SOnlineDashLaunch *launch);
 // The page this dashboard was started back from (and its account's gamertag,
@@ -149,6 +153,12 @@ public:
 	int m_nPasscodeLength;
 	BOOL m_bKeyboardOpen;    // a gamertag to ask to be a friend
 	CXBFont *m_pFont;
+	CXBFont *m_pButtonFont;  // XboxDings (the controller's buttons)
+	// The skin's Control Panel icons (CtlPanel.xpr): its Network one, and
+	// its Live Update one when the MS dashboard's account picture isn't there.
+	CXBPackedResource m_resource;
+	IDirect3DTexture8 *m_pLiveIcon;
+	IDirect3DTexture8 *m_pNetworkIcon;
 	CSound *m_pSoundMove;
 	CSound *m_pSoundSelect;
 	CSound *m_pSoundBack;
@@ -156,9 +166,33 @@ public:
 
 private:
 	void OpenMenu(const wchar_t *title);
-	void RenderStatus(float x, float y, float width, float lineHeight);
-	void RenderEntries(float top, float bottom, float lineHeight);
-	void RenderFriends(float top, float bottom, float lineHeight);
+	// The selected account's options (sign in, its online dashboard pages,
+	// sign out).
+	void OpenAccountMenu();
+	// A button and what it does, along the bottom: the XboxDings letter
+	// (A, B, C for X, D for Y) and its text.
+	struct SHint
+	{
+		const wchar_t *button;
+		std::wstring text;
+	};
+	// Draws them from x along y (the line's middle); returns the width.
+	float RenderHints(const std::vector<SHint> &hints, float x, float y);
+	// The group heading drawn above entry i, if it starts one (NULL if not).
+	const wchar_t *GroupHeading(int i) const;
+	// An entry's icon (NULL if the skin has none).
+	IDirect3DTexture8 *EntryIcon(int i) const;
+	// Text wrapped at width, up to maxLines; returns the height drawn.
+	float DrawWrapped(float x, float y, float width, DWORD color, const std::wstring &text, int maxLines,
+	                  float lineHeight);
+	// Live Today: who's signed in and what's new, or how signing in went.
+	void RenderStatus(float x, float y, float width, float bottom, float lineHeight);
+	// The list on the left (x to right).
+	void RenderEntries(float x, float right, float top, float bottom, float lineHeight);
+	void RenderFriends(float x, float right, float top, float bottom, float lineHeight);
+	// The panel on the right: the selection's picture, name and what it is,
+	// then Live Today.
+	void RenderDetails(float x, float y, float width, float height, float lineHeight);
 	void RenderPasscode(float lineHeight);
 	HRESULT FriendsInput(int *action);
 	void PasscodeInput(int action);

@@ -570,6 +570,10 @@ static void LoadPreferences(CAppSettings *settings, CXmlElement *preference)
 		{
 			prefs.m_bAutoFlickerPatch = IsTrueString(TrimmedValue(child).c_str());
 		}
+		else if (StrCmpNoCase(name, "LiveLaunchGames") == 0)
+		{
+			prefs.m_bLiveLaunchGames = DefaultTrue(TrimmedValue(child));
+		}
 		else if (StrCmpNoCase(name, "AbortOnError") == 0)
 		{
 			prefs.m_bAbortOnError = DefaultTrue(TrimmedValue(child));

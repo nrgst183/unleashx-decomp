@@ -238,6 +238,9 @@ BOOL LaunchXbe(const char *path, const char *name, int region, const char *args)
 // (Not in the original.) The test script's input action for this frame, or
 // 0; it runs only from a disc with D:\uxtest\script.txt. (TestScript.cpp)
 int TestScriptFrame();
+// (Not in the original.) A line in the test script's log, when one runs.
+// (TestScript.cpp)
+void TestLogLine(const char *format, ...);
 // (Not in the original.) When startup reached each step (GetTickCount), for
 // the test script's log. (TestScript.cpp)
 enum

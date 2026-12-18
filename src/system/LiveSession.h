@@ -1,10 +1,11 @@
 // (Not in the original.) Signing in to Xbox Live inside the dash, as the MS
 // dashboard's Live Today does (its CLiveAccounts): an account is signed in
-// with XOnlineLogon and stays signed in while the dash runs; the friends
-// list is kept current, with who's online, game invites and friend
-// requests, which can be answered here; and the message of the day is
-// fetched. Only the RXDK build has Xbox Live; elsewhere signing in fails
-// with E_NOTIMPL. See LiveSession.cpp and docs/XBOX_LIVE.md.
+// and stays signed in while the dash runs; the friends list is kept
+// current, with who's online, game invites and friend requests, which can
+// be answered here; and the message of the day is fetched. It's the dash's
+// own Xbox Live client (src/live), which speaks the retail protocol. Only
+// the RXDK build has a network for it; elsewhere signing in fails. See
+// LiveSession.cpp and docs/XBOX_LIVE.md.
 #pragma once
 
 #include <string>
@@ -12,6 +13,8 @@
 
 #include "../common/Platform.h"
 #include "LiveAccounts.h"
+
+class XlClient;
 
 // A friend (the XDK's XONLINE_FRIEND, 86 bytes, packed).
 #pragma pack(push, 1)
@@ -106,6 +109,12 @@ public:
 	void StopServiceTest();
 	// A friend's line: "Online", "Playing <game>", "Wants to be your friend"...
 	std::wstring FriendStatus(const SLiveFriend &item);
+	// A game's name (from its saves on the hard disk); "" if unknown.
+	std::wstring TitleName(DWORD titleId);
+	// Leaves the friend's accepted game invite (or the game joined) where
+	// the game's Xbox Live library looks for it when it starts
+	// (XOnlineFriendsGetAcceptedGameInvite), as the MS dashboard does.
+	HRESULT WriteAcceptedInvite(const SLiveFriend &item);
 
 	// Answering a friend request or a game invite, removing a friend, and
 	// asking someone to be a friend (by gamertag).
@@ -139,20 +148,18 @@ public:
 
 private:
 	void Reset();
-	void StartFriends();
-	void StopFriends();
 	void ReadFriends();
 	void StartMotd();
 	void UpdateMotd();
 	void Notice(const std::wstring &text, int sound = LIVE_SOUND_NONE);
+	void Failed(HRESULT hr);
 
-	void *m_hLogon;
-	void *m_hFriendsStartup;
-	void *m_hFriends;
-	void *m_hMotd;
-	void *m_hTest;                 // the connection test's logon
+	XlClient *m_client;            // the account's sign-in (and the gateway)
+	XlClient *m_test;              // the connection test's (the machine alone)
 	HRESULT m_hrTest;
-	BOOL m_bConnected;             // the first CONNECTION_ESTABLISHED seen
+	BOOL m_bConnected;             // signed in to presence
+	BOOL m_bMotdAsked;
+	DWORD m_dwFriendsSeen;         // the client's change count last read
 	std::vector<std::pair<DWORD, std::wstring> > m_titleNames;
 };
 
