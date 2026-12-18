@@ -36,9 +36,17 @@ all: $(TESTS) check
 check:
 	$(CXX) $(CXXFLAGS) -fsyntax-only $(XBOX_ONLY)
 
-build/%: tests/%.cpp $(LIBS) $(STUBS) $(HEADERS)
+# The modules and stand-ins are compiled once (build/obj) and each test
+# program links them, rather than each compiling them all again.
+OBJS := $(patsubst %.cpp,build/obj/%.o,$(LIBS) $(STUBS))
+
+build/obj/%.o: %.cpp $(HEADERS)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -c -o $@ $<
+
+build/%: tests/%.cpp $(OBJS) $(HEADERS)
 	@mkdir -p build
-	$(CXX) $(CXXFLAGS) -o $@ $< $(LIBS) $(STUBS) -pthread
+	$(CXX) $(CXXFLAGS) -o $@ $< $(OBJS) -pthread
 
 # The ISO 9660 reader from the Xbox build, on a generated disc image.
 build/iso9660_test: tests/iso9660_test.cpp xbox/Iso9660.cpp $(HEADERS)

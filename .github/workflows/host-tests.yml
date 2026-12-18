@@ -10,4 +10,4 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y xorriso dosfstools fdisk
       - run: make check
-      - run: make test
+      - run: make -j"$(nproc)" test
