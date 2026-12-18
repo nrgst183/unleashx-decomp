@@ -511,6 +511,13 @@ BOOL SystemTimeToFileTime(const SYSTEMTIME *st, FILETIME *ft)
 	return TRUE;
 }
 
+void GetSystemTimeAsFileTime(FILETIME *ft)
+{
+	SYSTEMTIME st;
+	GetSystemTime(&st);
+	SystemTimeToFileTime(&st, ft);
+}
+
 // The host's clock counts as UTC.
 BOOL LocalFileTimeToFileTime(const FILETIME *local, FILETIME *utc)
 {

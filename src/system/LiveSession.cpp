@@ -534,7 +534,7 @@ HRESULT CLiveSession::WriteAcceptedInvite(const SLiveFriend &item)
 		file.assign(buffer, buffer + n);
 	}
 	file = XlGameInviteCacheWrite(file, hdKey, record);
-	CreateDirectoryA("E:\CACHE", NULL);
+	CreateDirectoryA("E:\\CACHE", NULL);
 	FILE *out = fopen(XL_CACHE_GAME_INVITE_FILE, "wb");
 	if (out == NULL)
 		return E_FAIL;

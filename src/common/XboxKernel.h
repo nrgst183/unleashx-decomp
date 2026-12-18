@@ -94,6 +94,7 @@ BOOL XSetNicknameW(const wchar_t *nickname, BOOL preserveCase);
 BOOL SystemTimeToFileTime(const SYSTEMTIME *systemTime, FILETIME *fileTime);
 BOOL LocalFileTimeToFileTime(const FILETIME *localFileTime, FILETIME *fileTime);
 void GetSystemTime(SYSTEMTIME *systemTime);
+void GetSystemTimeAsFileTime(FILETIME *fileTime);
 void GetLocalTime(SYSTEMTIME *systemTime);
 DWORD XLaunchNewImageA(LPCSTR imagePath, PLAUNCH_DATA launchData);
 
