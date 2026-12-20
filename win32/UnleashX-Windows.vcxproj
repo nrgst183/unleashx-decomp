@@ -58,7 +58,7 @@
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
       <DisableSpecificWarnings>4244;4267;4305;4309;4838;4996;4018;4101;4102;4146;4065;4302;4311;4312;4533;4800;4351;4091;4068;4554;4005;%(DisableSpecificWarnings)</DisableSpecificWarnings>
       <AdditionalIncludeDirectories>$(ProjectDir)..\xbox\win32\include;$(ProjectDir)..\xbox\win32;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <PreprocessorDefinitions>_XBOX;XBOX;UX_WIN32;WIN32;_WINDOWS;_CRT_SECURE_NO_WARNINGS;_CRT_NONSTDC_NO_WARNINGS;_WINSOCK_DEPRECATED_NO_WARNINGS;DEBUG_MOUSE;MEDIA_FILE_SIZE=701350;INT_SKINS_SIZE=11461;_DEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>_XBOX;XBOX;UX_WIN32;WIN32;_WINDOWS;_CRT_SECURE_NO_WARNINGS;_CRT_NONSTDC_NO_WARNINGS;_WINSOCK_DEPRECATED_NO_WARNINGS;DEBUG_MOUSE;MEDIA_FILE_SIZE=1068025;INT_SKINS_SIZE=11461;_DEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
       <Optimization>Disabled</Optimization>
       <BasicRuntimeChecks>Default</BasicRuntimeChecks>
@@ -86,7 +86,7 @@
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
       <DisableSpecificWarnings>4244;4267;4305;4309;4838;4996;4018;4101;4102;4146;4065;4302;4311;4312;4533;4800;4351;4091;4068;4554;4005;%(DisableSpecificWarnings)</DisableSpecificWarnings>
       <AdditionalIncludeDirectories>$(ProjectDir)..\xbox\win32\include;$(ProjectDir)..\xbox\win32;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <PreprocessorDefinitions>_XBOX;XBOX;UX_WIN32;WIN32;_WINDOWS;_CRT_SECURE_NO_WARNINGS;_CRT_NONSTDC_NO_WARNINGS;_WINSOCK_DEPRECATED_NO_WARNINGS;DEBUG_MOUSE;MEDIA_FILE_SIZE=701350;INT_SKINS_SIZE=11461;NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>_XBOX;XBOX;UX_WIN32;WIN32;_WINDOWS;_CRT_SECURE_NO_WARNINGS;_CRT_NONSTDC_NO_WARNINGS;_WINSOCK_DEPRECATED_NO_WARNINGS;DEBUG_MOUSE;MEDIA_FILE_SIZE=1068025;INT_SKINS_SIZE=11461;NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
       <Optimization>MaxSpeed</Optimization>
       <FunctionLevelLinking>true</FunctionLevelLinking>
@@ -140,6 +140,9 @@
     </ClCompile>
     <ClCompile Include="..\src\app\LaunchScreen.cpp">
       <ObjectFileName>$(IntDir)src_app_LaunchScreen.obj</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\src\app\LiveIcons.cpp">
+      <ObjectFileName>$(IntDir)src_app_LiveIcons.obj</ObjectFileName>
     </ClCompile>
     <ClCompile Include="..\src\app\Main.cpp">
       <ObjectFileName>$(IntDir)src_app_Main.obj</ObjectFileName>
@@ -1120,6 +1123,7 @@
   <ItemGroup>
     <ClInclude Include="..\src\app\FtpEvents.h" />
     <ClInclude Include="..\src\app\GameManager.h" />
+    <ClInclude Include="..\src\app\LiveIcons.h" />
     <ClInclude Include="..\src\app\MenuItemEditor.h" />
     <ClInclude Include="..\src\app\Screens.h" />
     <ClInclude Include="..\src\app\SettingsBase.h" />

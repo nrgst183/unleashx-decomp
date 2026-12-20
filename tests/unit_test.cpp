@@ -5,6 +5,7 @@
 // win32/UnitTests.vcxproj, so it runs in Visual Studio too.
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -13,6 +14,7 @@
 #include "../src/common/FileUtil.h"
 #include "../src/common/FrameTime.h"
 #include "../src/common/StrUtil.h"
+#include "../src/app/LiveIcons.h"
 #include "../src/live/XlAccounts.h"
 #include "../src/live/XlCache.h"
 #include "../src/live/XlClient.h"
@@ -1721,6 +1723,56 @@ static void TestLiveCache()
 	CHECK(!XlGameInviteCacheRead(file, otherKey, 0x4D530064, &got));
 }
 
+static void TestLiveIcons()
+{
+	// Each icon: a tile (corners clear, the middle solid), something drawn
+	// in both the picture's and the accent's colors (friends: both; the
+	// plain person: no accent).
+	const int size = 64;
+	std::vector<DWORD> pixels(size * size);
+	const DWORD tile = 0xFF102040, border = 0xFF808080, picture = 0xFFFFFFFF, accent = 0xFFFFFF00;
+	const char *dump = getenv("UX_ICON_DUMP");
+	for (int icon = 0; icon < LIVE_ICON_COUNT; icon++)
+	{
+		DrawLiveIconArt(icon, size, tile, border, picture, accent, &pixels[0]);
+		int pictured = 0, accented = 0;
+		for (int i = 0; i < size * size; i++)
+		{
+			pictured += pixels[i] == picture;
+			accented += pixels[i] == accent;
+		}
+		CHECK((pixels[0] >> 24) == 0 && pixels[size / 2 * size + 2] >> 24 == 0xFF);
+		CHECK(pictured > 60 && (icon == LIVE_ICON_ACCOUNT ? accented == 0 : accented > 30));
+		if (dump != NULL)
+		{
+			// (A look at them: PPM files, the tile over grey.)
+			char path[260];
+			sprintf(path, "%s/icon%d.ppm", dump, icon);
+#ifdef _WIN32
+			// (Not fopen: the Windows build maps C: and the like to the Xbox's
+			// drives.)
+			wchar_t wide[260];
+			mbstowcs(wide, path, 260);
+			FILE *file = _wfopen(wide, L"wb");
+#else
+			FILE *file = fopen(path, "wb");
+#endif
+			if (file != NULL)
+			{
+				fprintf(file, "P6 %d %d 255\n", size, size);
+				for (int i = 0; i < size * size; i++)
+				{
+					DWORD c = pixels[i];
+					float a = (float)(c >> 24) / 255.0f;
+					for (int shift = 16; shift >= 0; shift -= 8)
+						fputc((int)(((c >> shift) & 0xFF) * a + 96.0f * (1.0f - a)), file);
+				}
+				fclose(file);
+			}
+		}
+	}
+}
+
 int main()
 {
 	g_pSettings = CAppSettings::GetInstance();
@@ -1741,6 +1793,7 @@ int main()
 	TestLiveDns();
 	TestLivePresence();
 	TestLiveCache();
+	TestLiveIcons();
 	printf("unit_test: %d checks, %d failed\n", s_checks, s_failures);
 	return s_failures == 0 ? 0 : 1;
 }

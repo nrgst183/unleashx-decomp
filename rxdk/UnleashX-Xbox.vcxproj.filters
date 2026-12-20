@@ -114,6 +114,9 @@
     <ClCompile Include="..\src\app\LaunchScreen.cpp">
       <Filter>src\app</Filter>
     </ClCompile>
+    <ClCompile Include="..\src\app\LiveIcons.cpp">
+      <Filter>src\app</Filter>
+    </ClCompile>
     <ClCompile Include="..\src\app\Main.cpp">
       <Filter>src\app</Filter>
     </ClCompile>
@@ -816,6 +819,9 @@
       <Filter>src\app</Filter>
     </ClInclude>
     <ClInclude Include="..\src\app\GameManager.h">
+      <Filter>src\app</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\app\LiveIcons.h">
       <Filter>src\app</Filter>
     </ClInclude>
     <ClInclude Include="..\src\app\MenuItemEditor.h">

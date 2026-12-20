@@ -154,11 +154,14 @@ public:
 	BOOL m_bKeyboardOpen;    // a gamertag to ask to be a friend
 	CXBFont *m_pFont;
 	CXBFont *m_pButtonFont;  // XboxDings (the controller's buttons)
-	// The skin's Control Panel icons (CtlPanel.xpr): its Network one, and
-	// its Live Update one when the MS dashboard's account picture isn't there.
+	// The skin's Control Panel icons (CtlPanel.xpr): its Network one.
 	CXBPackedResource m_resource;
-	IDirect3DTexture8 *m_pLiveIcon;
 	IDirect3DTexture8 *m_pNetworkIcon;
+	// The entries' icons from the built-in media (Live*.png, from the Windows
+	// XP icon pack: thirdparty/README.md), by LiveIcon (LIVE_ICON_ACCOUNT:
+	// the network settings'); NULL where a file is missing (the drawn one
+	// is used).
+	IDirect3DTexture8 *m_pMediaIcons[6];
 	CSound *m_pSoundMove;
 	CSound *m_pSoundSelect;
 	CSound *m_pSoundBack;

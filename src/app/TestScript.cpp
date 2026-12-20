@@ -41,6 +41,8 @@
 //                               (title id "live": the drive's Xbox Live accounts;
 //                               "music": the hard disk's soundtracks)
 //   soundtrack <songs> <name>   a made-up soundtrack on the hard disk
+//   contentadd <title id> <offer folder> <signed 0|1> <name>
+//                               made-up downloaded content on the hard disk
 //   rename <name>               rename the selected soundtrack
 //   liveaccounts                the Xbox Live accounts on the hard disk and units
 //   liveadd <gamertag> [p1 p2 p3 p4]
@@ -67,6 +69,7 @@
 //   settingsvalue <type> <text> that line of the open page set to text
 //   livegame <title id> [xbe]   the installed game an invite to that title starts
 //                               (with xbe, or "none": fails if it isn't that)
+//   skin <skin.xml or zip>      switch to that skin
 //   menuadd <xbe> [title id]    an item running that XBE added to the menu
 //   liveinvitefile <friend #>   that friend's invite left for the game, read back
 //   settingstest [ms]           once the Network page's connection test is
@@ -99,6 +102,7 @@
 #include "../common/StrUtil.h"
 #include "../input/Gamepad.h"
 #include "../settings/AppSettings.h"
+#include "../skin/Skin.h"
 #include "../system/Drives.h"
 #include "../live/XlCache.h"
 #include "../live/XlKerberos.h"
@@ -1063,6 +1067,15 @@ int TestScriptFrame()
 			Next();
 			continue;
 		}
+		if (command == "skin")
+		{
+			// skin <skin.xml or zip>: switch to that skin (as the skin
+			// browser does; wait for it to load).
+			g_skin.ChangeSkin(rest.c_str());
+			TestLog("skin %s", rest.c_str());
+			Next();
+			continue;
+		}
 		if (command == "menuadd")
 		{
 			// menuadd <xbe> [title id]: an <Item> running that XBE at the end
@@ -1261,6 +1274,50 @@ int TestScriptFrame()
 			{
 				TestLog("  message shown (closed by the test)");
 				saves->m_bMessageShown = FALSE;
+			}
+			Next();
+			continue;
+		}
+		if (command == "contentadd")
+		{
+			// contentadd <title id> <offer folder> <signed 0|1> <name>:
+			// made-up downloaded content on the hard disk, its
+			// ContentMeta.xbx plain UTF-16 or, signed, after a header
+			// whose +0x34 has the text's offset (as XAPI reads it).
+			char title[16] = "", offer[32] = "", name[64] = "";
+			int sign = 0;
+			sscanf(rest.c_str(), "%15s %31s %d %63[^\n]", title, offer, &sign, name);
+			std::string folder;
+			StrFormat(folder, "E:\\TDATA\\%s", title);
+			CreateDirectoryA(folder.c_str(), NULL);
+			folder += "\\$C";
+			CreateDirectoryA(folder.c_str(), NULL);
+			folder = folder + "\\" + offer;
+			CreateDirectoryA(folder.c_str(), NULL);
+			std::string text = std::string("[Default]\r\nName=") + name + "\r\n";
+			std::string bytes;
+			size_t textAt = sign ? 0x100 : 0;
+			bytes.assign(textAt, '\0');
+			if (sign)
+			{
+				bytes[0x34] = (char)(textAt & 0xFF);
+				bytes[0x35] = (char)((textAt >> 8) & 0xFF);
+			}
+			bytes += "\xFF\xFE";
+			for (size_t i = 0; i < text.size(); i++)
+			{
+				bytes += text[i];
+				bytes += '\0';
+			}
+			FILE *fp = fopen((folder + "\\ContentMeta.xbx").c_str(), "wb");
+			BOOL ok = fp != NULL && fwrite(bytes.data(), 1, bytes.size(), fp) == bytes.size();
+			if (fp != NULL)
+				fclose(fp);
+			TestLog("contentadd %s %s %s: %s", title, offer, name, ok ? "done" : "FAILED");
+			if (!ok)
+			{
+				Fail("couldn't make the content");
+				return 0;
 			}
 			Next();
 			continue;

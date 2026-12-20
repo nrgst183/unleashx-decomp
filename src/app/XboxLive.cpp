@@ -27,6 +27,7 @@
 #include "../musicplayer/TrackOptions.h"
 #include "../render/Draw.h"
 #include "../render/Fonts.h"
+#include "../render/Texture.h"
 #include "../settings/AppSettings.h"
 #include "../skin/SkinColors.h"
 #include "../system/Drives.h"
@@ -36,9 +37,12 @@
 #include "../ui/VirtualKeyboard.h"
 #include "../xml/XmlDocument.h"
 #include "GameManager.h"
+#include "LiveIcons.h"
 #include "UnleashX.h"
 
 CXboxLive *g_pXboxLive = NULL;
+
+typedef char MediaIconsCheck[sizeof(((CXboxLive *)0)->m_pMediaIcons) / sizeof(IDirect3DTexture8 *) == LIVE_ICON_COUNT ? 1 : -1];
 
 // ---- The launch data -------------------------------------------------------
 
@@ -240,8 +244,8 @@ CXboxLive::CXboxLive()
 	m_bKeyboardOpen = FALSE;
 	m_pFont = NULL;
 	m_pButtonFont = NULL;
-	m_pLiveIcon = NULL;
 	m_pNetworkIcon = NULL;
+	memset(m_pMediaIcons, 0, sizeof(m_pMediaIcons));
 	m_pSoundMove = NULL;
 	m_pSoundSelect = NULL;
 	m_pSoundBack = NULL;
@@ -264,8 +268,17 @@ BOOL CXboxLive::Init(CXBFontEx *font)
 	file.append("CtlPanel.xpr");
 	if (SUCCEEDED(m_resource.Create(file.c_str(), 0, NULL)))
 	{
-		m_pLiveIcon = m_resource.GetTexture("DashUpdate");
 		m_pNetworkIcon = m_resource.GetTexture("Network");
+	}
+	// The entries' icons, unpacked with the media next to CtlPanel.xpr.
+	static const char *const names[LIVE_ICON_COUNT] = {"LiveFriends.png", "LiveSignOut.png",   "LiveNewAccount.png",
+	                                                   "LiveRecover.png", "LiveDashboard.png", "LiveNetwork.png"};
+	std::string folder = file.substr(0, file.size() - strlen("CtlPanel.xpr"));
+	for (int i = 0; i < LIVE_ICON_COUNT; i++)
+	{
+		std::string path = folder + names[i];
+		if (m_pMediaIcons[i] == NULL && FileExists(path.c_str()))
+			LoadTextureFromFileMax(path.c_str(), g_pd3dDevice, &m_pMediaIcons[i], 128, 128);
 	}
 	m_pSoundMove = g_soundEffects.Find("Scroll");
 	m_pSoundSelect = g_soundEffects.Find("Select");
@@ -975,7 +988,7 @@ void CXboxLive::RenderEntries(float x, float right, float top, float bottom, flo
 		float iconY = y + (rowHeight - 8.0f - iconSize) * 0.5f;
 		IDirect3DTexture8 *icon = EntryIcon(i);
 		if (icon != NULL)
-			DrawTexture(icon, x, iconY, iconSize, iconSize, selected || entry.kind == ENTRY_ACCOUNT ? 1.0f : 0.75f,
+			DrawTexture(icon, x, iconY, iconSize, iconSize, 1.0f,
 			            NULL, 0.0f, NULL);
 		if (entry.kind == ENTRY_ACCOUNT && g_liveSession.IsSignedIn(entry.account))
 		{
@@ -1050,7 +1063,7 @@ void CXboxLive::RenderDetails(float x, float y, float width, float height, float
 	DWORD textColor = g_colorScheme.DIALOG_TEXTCOLOR;
 	if (m_bFriendsView)
 	{
-		icon = g_pDashLiveAccount != NULL ? g_pDashLiveAccount : m_pLiveIcon;
+		icon = g_pDashLiveAccount != NULL ? g_pDashLiveAccount : GetLiveIcon(LIVE_ICON_ACCOUNT);
 		if (m_nFriend >= 0 && m_nFriend < (int)g_liveSession.m_friends.size())
 		{
 			const SLiveFriend &item = g_liveSession.m_friends[m_nFriend];
@@ -1185,14 +1198,39 @@ float CXboxLive::RenderHints(const std::vector<SHint> &hints, float x, float y)
 
 IDirect3DTexture8 *CXboxLive::EntryIcon(int i) const
 {
+	// Accounts: the MS dashboard's account picture (else a drawn person);
+	// the rest: the media's icons, else drawn in the skin's colors
+	// (LiveIcons.h) (the network settings: else the skin's Network icon).
+	IDirect3DTexture8 *account = g_pDashLiveAccount != NULL ? g_pDashLiveAccount : GetLiveIcon(LIVE_ICON_ACCOUNT);
 	if (i < 0 || i >= (int)m_entries.size())
-		return g_pDashLiveAccount != NULL ? g_pDashLiveAccount : m_pLiveIcon;
-	// (The account picture for all but the network settings; the skin's
-	// Live Update globe only when the MS dashboard's picture isn't there.)
-	IDirect3DTexture8 *account = g_pDashLiveAccount != NULL ? g_pDashLiveAccount : m_pLiveIcon;
-	if (m_entries[i].kind == ENTRY_NETWORK && m_pNetworkIcon != NULL)
-		return m_pNetworkIcon;
-	return account;
+		return account;
+	int icon = -1;
+	switch (m_entries[i].kind)
+	{
+	case ENTRY_FRIENDS:
+		icon = LIVE_ICON_FRIENDS;
+		break;
+	case ENTRY_SIGN_OUT:
+		icon = LIVE_ICON_SIGN_OUT;
+		break;
+	case ENTRY_NEW_ACCOUNT:
+		icon = LIVE_ICON_NEW_ACCOUNT;
+		break;
+	case ENTRY_RECOVERY:
+		icon = LIVE_ICON_RECOVER;
+		break;
+	case ENTRY_ONLINE_DASH:
+		icon = LIVE_ICON_DASHBOARD;
+		break;
+	case ENTRY_NETWORK:
+		// (LiveNetwork.png is in the last slot, LIVE_ICON_ACCOUNT's.)
+		if (m_pMediaIcons[LIVE_ICON_ACCOUNT] != NULL)
+			return m_pMediaIcons[LIVE_ICON_ACCOUNT];
+		return m_pNetworkIcon != NULL ? m_pNetworkIcon : GetLiveIcon(LIVE_ICON_DASHBOARD);
+	default:
+		return account;
+	}
+	return m_pMediaIcons[icon] != NULL ? m_pMediaIcons[icon] : GetLiveIcon(icon);
 }
 
 const wchar_t *CXboxLive::GroupHeading(int i) const
@@ -1215,9 +1253,26 @@ BOOL CXboxLive::Render()
 	DimScreen(0.3f);
 	DrawRect(m_fX, m_fY, m_fWidth, m_fHeight, g_colorScheme.DIALOG_BORDERCOLOR, g_colorScheme.DIALOG_BACKCOLOR, 1.0f, 1);
 	// The selection's picture, faint behind it all (as the Control Panel's).
+	// (Pictures only: a drawn icon's tile would show as a big box.) Square,
+	// as big as fits and centered, as the Control Panel's.
 	IDirect3DTexture8 *watermark = EntryIcon(m_bFriendsView ? -1 : m_nSelected);
+	for (int i = 0; i < LIVE_ICON_COUNT && watermark != NULL; i++)
+	{
+		if (watermark == GetLiveIcon(i))
+			watermark = g_pDashLiveAccount;
+	}
 	if (watermark != NULL)
-		DrawTexture(watermark, m_fX + 2.0f, m_fY + 2.0f, m_fWidth - 4.0f, m_fHeight - 4.0f, 0.12f, NULL, 0.0f, NULL);
+	{
+		float unitX = 1.0f, unitY = 1.0f;
+		ScaleToScreen(NULL, &unitX, NULL, &unitY, TRUE);
+		float roomW = m_fWidth - 4.0f, roomH = m_fHeight - 4.0f;
+		float side = unitX > 0.0f && unitY > 0.0f ? (roomW / unitX < roomH / unitY ? roomW / unitX : roomH / unitY)
+		                                          : (roomW < roomH ? roomW : roomH);
+		float w = unitX > 0.0f ? side * unitX : side;
+		float h = unitY > 0.0f ? side * unitY : side;
+		DrawTexture(watermark, m_fX + 2.0f + (roomW - w) * 0.5f, m_fY + 2.0f + (roomH - h) * 0.5f, w, h, 0.12f, NULL,
+		            0.0f, NULL);
+	}
 	m_pFont->SetScaleFactors(g_pSettings->m_fFontScale, g_pSettings->m_fFontScale);
 	float lineHeight = m_pFont->m_fFontHeight * m_pFont->m_fScaleFactorY;
 

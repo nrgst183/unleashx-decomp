@@ -30,16 +30,24 @@ XBOX_ONLY := src/system/Hardware.cpp src/system/SystemControl.cpp src/skin/SkinL
 	src/app/Main.cpp src/app/MenuActions.cpp src/app/UnleashX.cpp src/app/FtpEvents.cpp src/app/NetworkThread.cpp src/render/Draw.cpp src/ui/MenuItem.cpp src/ui/Menu.cpp \
 	src/app/SettingsBase.cpp src/app/SettingsVideo.cpp src/app/SettingsDateTime.cpp src/app/SettingsAutoLaunch.cpp src/app/SettingsQuickLaunch.cpp src/app/SettingsScreenAdjust.cpp src/app/SettingsLiveUpdate.cpp src/app/SettingsNetwork.cpp src/app/HddLockDialog.cpp src/app/SettingsHDD.cpp src/app/SettingsMusic.cpp src/app/SettingsSystem.cpp src/app/SettingsMenu.cpp src/app/IPAddressEditor.cpp src/ui/UpDown.cpp src/ui/OptionMenu.cpp src/ui/DropDown.cpp src/app/ClockEditor.cpp src/app/XboxInfo.cpp src/app/MessageBox.cpp src/app/FrameMove.cpp src/app/AppRender.cpp src/app/Initialize.cpp src/app/Resources.cpp src/app/Startup.cpp src/app/ScreenSaver.cpp src/app/Background.cpp src/ui/VirtualKeyboard.cpp src/ui/PassCode.cpp src/app/NotePad.cpp src/ui/FileBrowser.cpp src/app/SlideShow.cpp src/app/SkinBrowser.cpp src/net/HttpProgress.cpp src/system/FileHDD.cpp src/system/FileISO9660.cpp src/system/FileFAT32.cpp src/system/FileIO.cpp src/system/FileOps.cpp src/audio/MusicManager.cpp src/common/Thread.cpp src/system/XSettings.cpp src/filemgr/FileFolder.cpp src/filemgr/FileManager.cpp src/filemgr/FileManagerOpen.cpp src/filemgr/FileManagerOps.cpp src/filemgr/FileManagerInput.cpp src/filemgr/ZipManager.cpp src/filemgr/XipManager.cpp src/filemgr/RarManager.cpp src/filemgr/XMViewer.cpp src/filemgr/ImageViewer.cpp src/filemgr/FtpLog.cpp src/filemgr/FtpSite.cpp src/filemgr/FtpQueue.cpp src/filemgr/FtpServerList.cpp src/filemgr/FtpFileFolder.cpp src/filemgr/FtpManager.cpp src/filemgr/FtpManagerInput.cpp src/render/Texture.cpp src/audio/Sound.cpp src/skin/SkinRender.cpp \
 	src/musicplayer/SongList.cpp src/musicplayer/AudioGUI.cpp src/musicplayer/AudioGUIRender.cpp src/musicplayer/AudioGUIInput.cpp src/app/MenuItemEditor.cpp src/ui/MenuRender.cpp src/app/GameManager.cpp src/app/GameManagerRender.cpp src/render/ImageManager.cpp src/musicplayer/TrackOptions.cpp src/musicplayer/TrackEditor.cpp src/musicplayer/TrackCopy.cpp src/audio/AudioDevice.cpp src/audio/AudioPump.cpp src/audio/CdAudio.cpp src/audio/WavPlayer.cpp src/audio/CdPlayer.cpp src/audio/WmaPlayer.cpp src/audio/Mp3Player.cpp src/audio/Mp3Decoder.cpp src/common/FileLoad.cpp src/audio/SoundEffects.cpp src/media/WMVideoPlayer.cpp \
-	src/system/XbeLaunch.cpp src/app/XBAppRun.cpp src/system/LiveAccounts.cpp src/system/LiveSession.cpp src/app/XboxLive.cpp src/audio/DashUtil.cpp src/system/Storage.cpp src/system/DvdPoll.cpp src/app/LaunchScreen.cpp src/render/XbeImage.cpp src/render/FontEx.cpp src/render/ProgressBox.cpp src/render/TextureTable.cpp
+	src/system/XbeLaunch.cpp src/app/XBAppRun.cpp src/system/LiveAccounts.cpp src/system/LiveSession.cpp src/app/XboxLive.cpp src/app/LiveIcons.cpp src/audio/DashUtil.cpp src/system/Storage.cpp src/system/DvdPoll.cpp src/app/LaunchScreen.cpp src/render/XbeImage.cpp src/render/FontEx.cpp src/render/ProgressBox.cpp src/render/TextureTable.cpp
 
 all: $(TESTS) check
 
 check:
 	$(CXX) $(CXXFLAGS) -fsyntax-only $(XBOX_ONLY)
 
-build/%: tests/%.cpp $(LIBS) $(STUBS) $(HEADERS)
+# The modules and stand-ins are compiled once (build/obj) and each test
+# program links them, rather than each compiling them all again.
+OBJS := $(patsubst %.cpp,build/obj/%.o,$(LIBS) $(STUBS))
+
+build/obj/%.o: %.cpp $(HEADERS)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -c -o $@ $<
+
+build/%: tests/%.cpp $(OBJS) $(HEADERS)
 	@mkdir -p build
-	$(CXX) $(CXXFLAGS) -o $@ $< $(LIBS) $(STUBS) -pthread
+	$(CXX) $(CXXFLAGS) -o $@ $< $(OBJS) -pthread
 
 # The ISO 9660 reader from the Xbox build, on a generated disc image.
 build/iso9660_test: tests/iso9660_test.cpp xbox/Iso9660.cpp $(HEADERS)

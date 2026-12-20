@@ -4,7 +4,9 @@
 #include "GameManager.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <cwchar>
@@ -374,6 +376,109 @@ void SGameEntry::FreeSaves()
 	}
 }
 
+// ---- Downloaded content (not in the original) -------------------------------
+//
+// A game's content is in its TDATA folder's $C\<offering id>\, each with a
+// ContentMeta.xbx. The offering id is 16 hex digits (the MS dashboards'
+// "%08X%08X"); RXDK's early XFindFirstContent wanted "XXXXXXXX.XXXXXXXX",
+// which is taken too.
+
+static BOOL IsHexDigits(const char *s, int count)
+{
+	for (int i = 0; i < count; i++)
+		if (!isxdigit((unsigned char)s[i]))
+			return FALSE;
+	return TRUE;
+}
+
+static BOOL IsContentFolderName(const char *name)
+{
+	size_t length = strlen(name);
+	if (length == 16)
+		return IsHexDigits(name, 16);
+	return length == 17 && name[8] == '.' && IsHexDigits(name, 8) && IsHexDigits(name + 9, 8);
+}
+
+// A ContentMeta.xbx's text: UTF-16 with a byte order mark, at the start, or
+// in a signed one at the offset in its header's +0x34 (as XAPI reads it).
+// As UTF-8; empty if there's none.
+static std::string ContentMetaText(const std::string &file)
+{
+	FILE *fp = fopen(file.c_str(), "rb");
+	if (fp == NULL)
+		return std::string();
+	std::vector<unsigned char> bytes;
+	unsigned char buffer[4096];
+	size_t n;
+	while ((n = fread(buffer, 1, sizeof(buffer), fp)) > 0 && bytes.size() < 0x10000)
+		bytes.insert(bytes.end(), buffer, buffer + n);
+	fclose(fp);
+	size_t at = 0;
+	if (!(bytes.size() >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE))
+	{
+		if (bytes.size() < 0x38)
+			return std::string();
+		at = bytes[0x34] | (bytes[0x35] << 8) | (bytes[0x36] << 16) | ((size_t)bytes[0x37] << 24);
+		if (at + 2 > bytes.size() || bytes[at] != 0xFF || bytes[at + 1] != 0xFE)
+			return std::string();
+	}
+	std::wstring wide;
+	for (size_t i = at + 2; i + 1 < bytes.size(); i += 2)
+	{
+		wchar_t c = (wchar_t)(bytes[i] | (bytes[i + 1] << 8));
+		if (c == 0)
+			break;
+		wide += c;
+	}
+	return StrFromWide(wide);
+}
+
+// The content in a game's TDATA folder (titleFolder), as XFindFirstContent
+// gives it: each folder's name, offering id, directory and display name (its
+// ContentMeta.xbx Name, else the folder's name).
+static void ListContent(const std::string &titleFolder, std::vector<XCONTENT_FIND_DATA> &items)
+{
+	std::string root = titleFolder;
+	StrAddBackslash(root);
+	root.append("$C\\");
+	WIN32_FIND_DATAA found;
+	HANDLE find = FindFirstFileA((root + "*").c_str(), &found);
+	if (find == INVALID_HANDLE_VALUE)
+		return;
+	do
+	{
+		if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || !IsContentFolderName(found.cFileName))
+			continue;
+		std::string folder = root + found.cFileName;
+		std::string meta = folder + "\\ContentMeta.xbx";
+		if (!FileExists(meta.c_str()))
+			continue;
+		XCONTENT_FIND_DATA data;
+		memset(&data, 0, sizeof(data));
+		data.wfd = found;
+		std::string digits = found.cFileName;
+		StrReplaceAll(digits, ".", "");
+		data.qwOfferingId = (ULONGLONG)strtoul(digits.substr(0, 8).c_str(), NULL, 16) << 32 |
+		                    strtoul(digits.substr(8, 8).c_str(), NULL, 16);
+		strncpy(data.szContentDirectory, folder.c_str(), sizeof(data.szContentDirectory) - 1);
+		std::string name = MetaField(ContentMetaText(meta), "Name").c_str();
+		if (name.size() == 0)
+			name = found.cFileName;
+		StrUtf8ToWide(name.c_str(), data.szDisplayName,
+		              (int)(sizeof(data.szDisplayName) / sizeof(data.szDisplayName[0])) - 1);
+		items.push_back(data);
+	} while (FindNextFileA(find, &found));
+	FindClose(find);
+}
+
+// Whether a game's TDATA folder holds any content.
+static BOOL HasContent(const std::string &titleFolder)
+{
+	std::vector<XCONTENT_FIND_DATA> items;
+	ListContent(titleFolder, items);
+	return items.size() != 0;
+}
+
 // 0x0011D64D
 // (Change: the saves as the MS dashboard lists them (its TitleCollection's
 // ScanSavedGames), the same on the hard disk and the memory units: every
@@ -433,33 +538,26 @@ void SGameEntry::LoadSaves()
 	blocks = DirectoryBlocks(path);
 	if (!onMemoryUnit)
 	{
-		// The downloaded content (the same folder under TDATA, as T:).
+		// The downloaded content (the same folder under TDATA).
+		// (Change: read here, as the MS dashboard reads it. The original
+		// mapped the folder as T: and used XFindFirstContent, but RXDK's is
+		// an early version that only takes "XXXXXXXX.XXXXXXXX" folders;
+		// retail content is in 16-digit ones (offering ids), so a real
+		// Xbox's content never showed.)
 		std::string content = path;
 		StrReplaceAll(content, "UDATA", "TDATA");
 		if (DirectoryExists(content.c_str()))
 		{
-			SDriveInfo info;
-			memset(&info, 0, sizeof(info));
-			MapFolderToDrive(&info, 'T', content.c_str());
-			if (info.mounted)
+			std::vector<XCONTENT_FIND_DATA> items;
+			ListContent(content, items);
+			for (size_t i = 0; i < items.size(); i++)
 			{
-				XCONTENT_FIND_DATA data;
-				HANDLE findContent = XFindFirstContent("T:\\", 0, &data);
-				if (findContent != INVALID_HANDLE_VALUE)
+				CGameSaveItem *item = new CGameSaveItem(items[i], content.c_str());
+				if (item != NULL)
 				{
-					do
-					{
-						// (Fix: under the TDATA folder, where the content
-						// is; the original passed the UDATA one.)
-						CGameSaveItem *item = new CGameSaveItem(data, content.c_str());
-						if (item != NULL)
-						{
-							item->m_bContent = TRUE;
-							saves.push_back(item);
-							contentFound++;
-						}
-					} while (XFindNextContent(findContent, &data));
-					XFindClose(findContent);
+					item->m_bContent = TRUE;
+					saves.push_back(item);
+					contentFound++;
 				}
 			}
 			blocks += DirectoryBlocks(content.c_str());
@@ -818,6 +916,47 @@ void CGameManager::ScanGames()
 	FinishScan();
 }
 
+// (Not in the original.) The hard disk's games that have downloaded content
+// but no saves (a TDATA folder with content, no UDATA one): the MS
+// dashboard lists them too. Named by the TDATA folder's TitleMeta.xbx, else
+// by the title id. Games from start on are the drive's listed so far.
+static void AddContentOnlyGames(std::vector<SGameEntry *> &games, size_t start)
+{
+	WIN32_FIND_DATAA found;
+	HANDLE find = FindFirstFileA("E:\\TDATA\\*", &found);
+	if (find == INVALID_HANDLE_VALUE)
+		return;
+	do
+	{
+		if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || strlen(found.cFileName) != 8 ||
+		    !IsHexDigits(found.cFileName, 8) || StrCmpNoCase(found.cFileName, "fffe0000") == 0)
+			continue;
+		BOOL listed = FALSE;
+		for (size_t i = start; i < games.size() && !listed; i++)
+			listed = games[i] != NULL && StrCmpNoCase(games[i]->titleId, found.cFileName) == 0;
+		std::string tdata = std::string("E:\\TDATA\\") + found.cFileName;
+		if (listed || !HasContent(tdata))
+			continue;
+		std::string meta = ReadMetaFile((tdata + "\\TitleMeta.xbx").c_str());
+		std::string title;
+		if (meta.size() != 0)
+			title = MetaField(meta, "TitleName").c_str();
+		if (title.size() == 0)
+			title = found.cFileName;
+		wchar_t name[0x80];
+		StrUtf8ToWide(title.c_str(), name, 0x80 - 1);
+		std::string folder = std::string("E:\\UDATA\\") + found.cFileName + "\\";
+		SGameEntry *game = new SGameEntry(folder.c_str(), name, FALSE, found.cFileName);
+		if (game != NULL)
+		{
+			game->titleNumber = atol(found.cFileName);
+			game->LoadSaves();
+			games.push_back(game);
+		}
+	} while (FindNextFileA(find, &found));
+	FindClose(find);
+}
+
 void CGameManager::ListGames(std::vector<SGameEntry *> &games)
 {
 	// First E:\UDATA, then the memory units H: to O: (slots 1-8).
@@ -902,6 +1041,8 @@ void CGameManager::ListGames(std::vector<SGameEntry *> &games)
 				} while (FindNextFileA(find, &found));
 				CloseHandle(find);
 			}
+			if (!memoryUnit)
+				AddContentOnlyGames(games, slotStart);
 			Sleep(5);
 			// This drive's games in order of name.
 			if (games.size() - slotStart > 1)

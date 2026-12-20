@@ -52,7 +52,7 @@
       <CLanguageStandard>gnu17</CLanguageStandard>
       <RuntimeTypeInfo>true</RuntimeTypeInfo>
       <WarningLevel>Level3</WarningLevel>
-      <PreprocessorDefinitions>_XBOX;XBOX;DEBUG_MOUSE;UX_RXDK;MEDIA_FILE_SIZE=701350;INT_SKINS_SIZE=11461;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>_XBOX;XBOX;DEBUG_MOUSE;UX_RXDK;MEDIA_FILE_SIZE=1068025;INT_SKINS_SIZE=11461;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <RxdkAdditionalIncludeDirectories>$(ProjectDir)..\xbox\rxdk</RxdkAdditionalIncludeDirectories>
       <AdditionalOptions>-fcheck-new -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -Wno-unknown-pragmas -Wno-delete-non-virtual-dtor -Wno-microsoft-goto -Wno-microsoft-cast -Wno-missing-braces -Wno-unused-private-field -Wno-writable-strings -Wno-pragma-pack %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
@@ -122,6 +122,9 @@
     </ClCompile>
     <ClCompile Include="..\src\app\LaunchScreen.cpp">
       <ObjectFileName>$(IntDir)src_app_LaunchScreen.obj</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\src\app\LiveIcons.cpp">
+      <ObjectFileName>$(IntDir)src_app_LiveIcons.obj</ObjectFileName>
     </ClCompile>
     <ClCompile Include="..\src\app\Main.cpp">
       <ObjectFileName>$(IntDir)src_app_Main.obj</ObjectFileName>
@@ -1125,6 +1128,7 @@
   <ItemGroup>
     <ClInclude Include="..\src\app\FtpEvents.h" />
     <ClInclude Include="..\src\app\GameManager.h" />
+    <ClInclude Include="..\src\app\LiveIcons.h" />
     <ClInclude Include="..\src\app\MenuItemEditor.h" />
     <ClInclude Include="..\src\app\Screens.h" />
     <ClInclude Include="..\src\app\SettingsBase.h" />

@@ -292,8 +292,22 @@ HRESULT CSettingsMenu::Render()
 		DrawRect(m_fX, m_fY, m_fWidth, m_fHeight, g_colorScheme.DIALOG_BORDERCOLOR, g_colorScheme.DIALOG_BACKCOLOR,
 		         1.0f, 1);
 		m_pFont->SetScaleFactors(g_pSettings->m_fFontScale, g_pSettings->m_fFontScale);
-		DrawTexture(m_pSelectedIcon, m_fX + 2.0f, m_fY + 2.0f, m_fWidth - 4.0f, m_fHeight - 4.0f, 0.12f, NULL, 0.0f,
-		            NULL);
+		// The selected page's icon, faint, behind the list. (Change: square,
+		// as big as fits and centered. The original filled the panel, which
+		// stretched it on a widescreen picture.) A square in the 640 x 480
+		// layout is unitX by unitY on screen.
+		{
+			float unitX = 1.0f, unitY = 1.0f;
+			ScaleToScreen(NULL, &unitX, NULL, &unitY, TRUE);
+			float roomW = m_fWidth - 4.0f, roomH = m_fHeight - 4.0f;
+			float side = unitX > 0.0f && unitY > 0.0f
+			                 ? (roomW / unitX < roomH / unitY ? roomW / unitX : roomH / unitY)
+			                 : (roomW < roomH ? roomW : roomH);
+			float w = unitX > 0.0f ? side * unitX : side;
+			float h = unitY > 0.0f ? side * unitY : side;
+			DrawTexture(m_pSelectedIcon, m_fX + 2.0f + (roomW - w) * 0.5f, m_fY + 2.0f + (roomH - h) * 0.5f, w, h,
+			            0.12f, NULL, 0.0f, NULL);
+		}
 
 		float iconSize = 32.0f;
 		ScaleToScreen(NULL, &iconSize, NULL, NULL, FALSE);
