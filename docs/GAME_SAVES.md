@@ -43,10 +43,21 @@ box; Black does that too. (`CGameManager::UpdateRefresh`.)
      first. The original listed them with `XFindFirstSaveGame` on the game's
      folder mapped as `M:`. Each save's image is its `saveimage.xbx`, at
      48x48, or the one in its parent folder.
-   - Downloaded content: the same folder under `E:\TDATA`, mapped as `T:`
-     and listed with `XFindFirstContent`. Each item is its
-     `$c\<offering id>` folder there, named by its display name; its image
-     is the game's.
+   - Downloaded content: the same folder under `E:\TDATA`. Each item is a
+     `$C\<offering id>` folder there with a `ContentMeta.xbx`, named by
+     its `Name=` value (else by the folder's name); its image is the
+     game's. (Change: read directly, as the MS dashboard does. The
+     original mapped the folder as `T:` and used `XFindFirstContent`, but
+     RXDK's is an early version that only takes folders named
+     `XXXXXXXX.XXXXXXXX`; retail content is in 16-digit folders, the
+     offering id as the MS dashboards' `%08X%08X`, so a real Xbox's content
+     never showed. Both forms are taken.) The meta file's text is UTF-16
+     with a byte order mark, at the start or, in a signed one, at the
+     offset in its header's +0x34.
+   - (Not in the original, as the MS dashboard:) a title with content but
+     no saves (an `E:\TDATA` folder with content and no `E:\UDATA` one) is
+     listed as a game too, named by that folder's `TitleMeta.xbx`, else by
+     its title id.
    - Sizes (changed, as the MS dashboard's `GetDirectoryBlocks`): 16 KB
      blocks, one for each folder and each file rounded up to a block. A
      game's is its `UDATA` and `TDATA` folders together. The original used
@@ -265,17 +276,28 @@ name table (`CXipArchive::FindItem`), which the original's reader ignores.
   library. `LIVE_ACCOUNTS_ON_UNITS` in `src/system/LiveAccounts.h` turns it
   on.
 
-How (`src/system/LiveAccounts.cpp`): the hard disk's accounts are in the
-network configuration sectors, a unit's in its volume metadata, each
-checked with an HMAC. The XDK's Xbox Live library reads and writes them in
-its `users.cpp`, as members of its `CXo` object, which they only use for
-the configuration volume's handle. They're called on a stand-in object
-with that handle (`XNetOpenConfigVolume`), without starting Xbox Live; the
-RXDK build links `libxonline`, and four empty `CXo` functions keep the rest
-of that library out. The library's names are Microsoft C++ ones and the
-dash is built with the other mangling, so they're bound by name with
-clang's assembler labels: the RXDK build only. The Windows and VC7.1
-builds have no accounts.
+How (`src/system/LiveAccounts.cpp`, `src/live/XlAccounts.cpp`): as a
+retail Xbox keeps them (the 5849 Xbox Live library's `users.cpp`, read
+from the MS online dashboard's code), so they're the same accounts the MS
+dashboards and games see:
+
+- The hard disk's config area (partition 0, config sector n at byte
+  (n + 8) * 512), each sector tagged and checksummed: sector 3 is an index
+  of 8 entries (in use, an 8-byte random IV), sectors 4 to 11 one account
+  each.
+- An account record is the first 0x6C bytes of `XONLINE_USER`, its key (16
+  bytes at +0x50) triple-DES encrypted with that IV, then an 8-byte
+  HMAC-SHA1 of the first 100 bytes at +0x64, keyed with the console's hard
+  disk key.
+- A memory unit's account is in its volume metadata (byte 80, 108 bytes),
+  signed with a fixed key so it works on any console.
+
+(Change: this used RXDK's Xbox Live library, a March 2002 pre-release
+whose store is laid out differently, in sectors 2 and 3 with another
+signature. It listed none of a retail console's accounts, and adding one
+could overwrite the retail index.) Checked in xemu: accounts this dash
+saved were read back by the MS online dashboard's own library, passcode
+included. The Windows and VC7.1 builds have no accounts.
 
 ## Testing
 
@@ -284,11 +306,14 @@ slot A. `tests/xemu/gamesaves.txt` lists the hard disk's games and saves,
 `tests/xemu/gamesaves_mu.txt` a game made on the memory unit, and
 `tests/xemu/gamesaves_copy.txt` copies saves both ways and deletes a save
 and a whole game, `tests/xemu/gamesaves_refresh.txt` makes saves behind the
-screen's back and checks they show up with the selection kept, and `tests/xemu/liveaccounts.txt` makes up Xbox Live
+screen's back and checks they show up with the selection kept,
+`tests/xemu/gamesaves_content.txt` makes up downloaded content (retail and
+older folder names, plain and signed meta files, and a title with content
+but no saves), and `tests/xemu/liveaccounts.txt` makes up Xbox Live
 accounts on the hard disk (on the test's copy of it), lists, copies and
 deletes them. `tests/xemu/gamesaves_more.txt` makes up soundtracks, renames
 and deletes them, copies a save onto one of the same folder (the question,
 then Yes), and lists the Copy To menu's targets. The test commands
 (`gamesaves`, `savelist`, `saveselect`, `savecopy`, `savedelete`,
-`copymenu`, `soundtrack`, `rename`, `liveaccounts`, `liveadd`, `livecopy`,
+`copymenu`, `soundtrack`, `contentadd`, `rename`, `liveaccounts`, `liveadd`, `livecopy`,
 `format`, `drives`, `ls`) are described in `src/app/TestScript.cpp`.

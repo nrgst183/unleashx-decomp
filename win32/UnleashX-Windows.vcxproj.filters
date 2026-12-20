@@ -19,65 +19,68 @@
     <Filter Include="src\input">
       <UniqueIdentifier>{7A2E0005-4C1B-4D3A-8F62-1B5C4D3E2F10}</UniqueIdentifier>
     </Filter>
-    <Filter Include="src\media">
+    <Filter Include="src\live">
       <UniqueIdentifier>{7A2E0006-4C1B-4D3A-8F62-1B5C4D3E2F10}</UniqueIdentifier>
     </Filter>
-    <Filter Include="src\musicplayer">
+    <Filter Include="src\media">
       <UniqueIdentifier>{7A2E0007-4C1B-4D3A-8F62-1B5C4D3E2F10}</UniqueIdentifier>
     </Filter>
-    <Filter Include="src\net">
+    <Filter Include="src\musicplayer">
       <UniqueIdentifier>{7A2E0008-4C1B-4D3A-8F62-1B5C4D3E2F10}</UniqueIdentifier>
     </Filter>
-    <Filter Include="src\render">
+    <Filter Include="src\net">
       <UniqueIdentifier>{7A2E0009-4C1B-4D3A-8F62-1B5C4D3E2F10}</UniqueIdentifier>
     </Filter>
-    <Filter Include="src\settings">
+    <Filter Include="src\render">
       <UniqueIdentifier>{7A2E000A-4C1B-4D3A-8F62-1B5C4D3E2F10}</UniqueIdentifier>
     </Filter>
-    <Filter Include="src\skin">
+    <Filter Include="src\settings">
       <UniqueIdentifier>{7A2E000B-4C1B-4D3A-8F62-1B5C4D3E2F10}</UniqueIdentifier>
     </Filter>
-    <Filter Include="src\system">
+    <Filter Include="src\skin">
       <UniqueIdentifier>{7A2E000C-4C1B-4D3A-8F62-1B5C4D3E2F10}</UniqueIdentifier>
     </Filter>
-    <Filter Include="src\thirdparty">
+    <Filter Include="src\system">
       <UniqueIdentifier>{7A2E000D-4C1B-4D3A-8F62-1B5C4D3E2F10}</UniqueIdentifier>
     </Filter>
-    <Filter Include="src\ui">
+    <Filter Include="src\thirdparty">
       <UniqueIdentifier>{7A2E000E-4C1B-4D3A-8F62-1B5C4D3E2F10}</UniqueIdentifier>
     </Filter>
-    <Filter Include="src\xdk">
+    <Filter Include="src\ui">
       <UniqueIdentifier>{7A2E000F-4C1B-4D3A-8F62-1B5C4D3E2F10}</UniqueIdentifier>
     </Filter>
-    <Filter Include="src\xml">
+    <Filter Include="src\xdk">
       <UniqueIdentifier>{7A2E0010-4C1B-4D3A-8F62-1B5C4D3E2F10}</UniqueIdentifier>
     </Filter>
-    <Filter Include="thirdparty">
+    <Filter Include="src\xml">
       <UniqueIdentifier>{7A2E0011-4C1B-4D3A-8F62-1B5C4D3E2F10}</UniqueIdentifier>
     </Filter>
-    <Filter Include="thirdparty\fat_io_lib">
+    <Filter Include="thirdparty">
       <UniqueIdentifier>{7A2E0012-4C1B-4D3A-8F62-1B5C4D3E2F10}</UniqueIdentifier>
     </Filter>
-    <Filter Include="thirdparty\ftpparse">
+    <Filter Include="thirdparty\fat_io_lib">
       <UniqueIdentifier>{7A2E0013-4C1B-4D3A-8F62-1B5C4D3E2F10}</UniqueIdentifier>
     </Filter>
-    <Filter Include="thirdparty\libmad">
+    <Filter Include="thirdparty\ftpparse">
       <UniqueIdentifier>{7A2E0014-4C1B-4D3A-8F62-1B5C4D3E2F10}</UniqueIdentifier>
     </Filter>
-    <Filter Include="thirdparty\unrar">
+    <Filter Include="thirdparty\libmad">
       <UniqueIdentifier>{7A2E0015-4C1B-4D3A-8F62-1B5C4D3E2F10}</UniqueIdentifier>
     </Filter>
-    <Filter Include="thirdparty\zip_utils">
+    <Filter Include="thirdparty\unrar">
       <UniqueIdentifier>{7A2E0016-4C1B-4D3A-8F62-1B5C4D3E2F10}</UniqueIdentifier>
     </Filter>
-    <Filter Include="xbox">
+    <Filter Include="thirdparty\zip_utils">
       <UniqueIdentifier>{7A2E0017-4C1B-4D3A-8F62-1B5C4D3E2F10}</UniqueIdentifier>
     </Filter>
-    <Filter Include="xbox\win32">
+    <Filter Include="xbox">
       <UniqueIdentifier>{7A2E0018-4C1B-4D3A-8F62-1B5C4D3E2F10}</UniqueIdentifier>
     </Filter>
-    <Filter Include="xbox\win32\include">
+    <Filter Include="xbox\win32">
       <UniqueIdentifier>{7A2E0019-4C1B-4D3A-8F62-1B5C4D3E2F10}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="xbox\win32\include">
+      <UniqueIdentifier>{7A2E001A-4C1B-4D3A-8F62-1B5C4D3E2F10}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
   <ItemGroup>
@@ -305,6 +308,12 @@
     </ClCompile>
     <ClCompile Include="..\src\input\Gamepad.cpp">
       <Filter>src\input</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\live\XlAccounts.cpp">
+      <Filter>src\live</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\live\XlCrypto.cpp">
+      <Filter>src\live</Filter>
     </ClCompile>
     <ClCompile Include="..\src\media\WMVideoPlayer.cpp">
       <Filter>src\media</Filter>
@@ -922,6 +931,15 @@
     </ClInclude>
     <ClInclude Include="..\src\input\XBInput.h">
       <Filter>src\input</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\live\XlAccounts.h">
+      <Filter>src\live</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\live\XlCrypto.h">
+      <Filter>src\live</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\live\XlTypes.h">
+      <Filter>src\live</Filter>
     </ClInclude>
     <ClInclude Include="..\src\media\WMVideoPlayer.h">
       <Filter>src\media</Filter>

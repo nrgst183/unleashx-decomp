@@ -13,6 +13,8 @@
 #include "../src/common/FileUtil.h"
 #include "../src/common/FrameTime.h"
 #include "../src/common/StrUtil.h"
+#include "../src/live/XlAccounts.h"
+#include "../src/live/XlCrypto.h"
 #include "../src/render/Draw.h"
 #include "../src/settings/AppSettings.h"
 #include "../src/system/SystemInfo.h"
@@ -596,6 +598,249 @@ static void TestXbePatching()
 	DeleteFileA(xbePath.c_str());
 }
 
+static std::string HexOf(const unsigned char *bytes, size_t length)
+{
+	std::string text;
+	char two[3];
+	for (size_t i = 0; i < length; i++)
+	{
+		sprintf(two, "%02x", bytes[i]);
+		text += two;
+	}
+	return text;
+}
+
+static void FromHex(const char *hex, unsigned char *out)
+{
+	for (size_t i = 0; hex[i * 2] != 0; i++)
+	{
+		unsigned value;
+		sscanf(hex + i * 2, "%2x", &value);
+		out[i] = (unsigned char)value;
+	}
+}
+
+// Published vectors: FIPS 180 (SHA-1), RFC 2202 (HMAC-SHA1), the FIPS 46
+// worked example (DES) and NIST SP 800-67's (triple DES).
+static void TestLiveCrypto()
+{
+	unsigned char digest[20];
+	XlSha1Digest("abc", 3, digest);
+	CheckStr("sha1", HexOf(digest, 20), "a9993e364706816aba3e25717850c26c9cd0d89d", __LINE__);
+	std::string million(1000000, 'a');
+	XlSha1Digest(million.data(), million.size(), digest);
+	CheckStr("sha1 million", HexOf(digest, 20), "34aa973cd4c4daa4f61eeb2bdbad27316534016f", __LINE__);
+	unsigned char key[80];
+	memset(key, 0x0B, 20);
+	XlHmacSha1(key, 20, "Hi ", 3, "There", 5, digest);   // (in two parts, as XcHMAC takes it)
+	CheckStr("hmac", HexOf(digest, 20), "b617318655057264e28bc0b6fb378c8ef146be00", __LINE__);
+	memset(key, 0xAA, 80);
+	const char *longText = "Test Using Larger Than Block-Size Key - Hash Key First";
+	XlHmacSha1(key, 80, longText, strlen(longText), NULL, 0, digest);
+	CheckStr("hmac long key", HexOf(digest, 20), "aa4ae5e15272d00e95705637ce8a3b55ed402112", __LINE__);
+
+	unsigned char desKey[24];
+	unsigned char block[16];
+	FromHex("133457799bbcdff1", desKey);
+	FromHex("0123456789abcdef", block);
+	XlDesKey des;
+	XlDesSetKey(&des, desKey, 0);
+	XlDesBlock(&des, 1, block);
+	CheckStr("des", HexOf(block, 8), "85e813540f0ab405", __LINE__);
+	XlDesBlock(&des, 0, block);
+	CheckStr("des back", HexOf(block, 8), "0123456789abcdef", __LINE__);
+	FromHex("0123456789abcdef23456789abcdef01456789abcdef0123", desKey);
+	memcpy(block, "The qufck brown f", 16);
+	XlDesSetKey(&des, desKey, 1);
+	XlDesBlock(&des, 1, block);
+	CheckStr("3des", HexOf(block, 8), "a826fd8ce53b855f", __LINE__);
+	// CBC: two blocks, the IV updated to the last cipher block.
+	unsigned char iv[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+	unsigned char plain[16];
+	memcpy(plain, "sixteen bytes!!!", 16);
+	memcpy(block, plain, 16);
+	XlDesCbc(&des, 1, block, 16, iv);
+	CHECK(memcmp(iv, block + 8, 8) == 0);
+	unsigned char iv2[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+	XlDesCbc(&des, 0, block, 16, iv2);
+	CHECK(memcmp(block, plain, 16) == 0);
+	unsigned char parity[4] = {0x00, 0x01, 0xFE, 0x83};
+	XlDesKeyParity(parity, 4);
+	CheckStr("parity", HexOf(parity, 4), "0101fe83", __LINE__);
+}
+
+// A config area in memory.
+class CMemoryConfig : public XlSectorStore
+{
+public:
+	CMemoryConfig() : m_failWrites(false)
+	{
+		memset(m_sectors, 0, sizeof(m_sectors));
+	}
+	bool ReadSector(unsigned sector, uint8_t raw[XL_SECTOR_SIZE])
+	{
+		if (sector >= 24)
+			return false;
+		memcpy(raw, m_sectors[sector], XL_SECTOR_SIZE);
+		return true;
+	}
+	bool WriteSector(unsigned sector, const uint8_t raw[XL_SECTOR_SIZE])
+	{
+		if (sector >= 24 || m_failWrites)
+			return false;
+		memcpy(m_sectors[sector], raw, XL_SECTOR_SIZE);
+		return true;
+	}
+	uint8_t m_sectors[24][XL_SECTOR_SIZE];
+	bool m_failWrites;
+};
+
+static unsigned char s_nextRandom;
+
+static void CountingRandom(uint8_t *out, size_t length)
+{
+	for (size_t i = 0; i < length; i++)
+		out[i] = s_nextRandom++;
+}
+
+static void MadeUpUser(unsigned char *user, unsigned char id, const char *gamertag)
+{
+	memset(user, 0, XL_USER_SIZE);
+	user[XL_USER_XUID] = id;
+	user[XL_USER_XUID + 7] = 0x00;
+	user[XL_USER_XUID + 6] = 0x09;   // (an account's xuids have 0x0009 at the top)
+	strcpy((char *)user + XL_USER_GAMERTAG, gamertag);
+	user[XL_USER_OPTIONS] = 1;       // a passcode
+	user[XL_USER_PASSCODE] = 1;
+	strcpy((char *)user + XL_USER_DOMAIN, "xbox.com");
+	strcpy((char *)user + XL_USER_REALM, "PASSPORT.NET");
+	for (int i = 0; i < 16; i++)
+		user[XL_USER_KEY + i] = (unsigned char)(id * 16 + i);
+	user[XL_USER_TIME] = 0x5A;
+}
+
+static void TestLiveAccounts()
+{
+	// A config sector: tag, versions, trailer and checksum.
+	unsigned char data[XL_SECTOR_DATA];
+	for (int i = 0; i < XL_SECTOR_DATA; i++)
+		data[i] = (unsigned char)(i * 7);
+	unsigned char raw[XL_SECTOR_SIZE];
+	XlConfigSectorEncode(data, raw);
+	CheckStr("sector head", HexOf(raw, 12), "682513790100000001000000", __LINE__);
+	CheckStr("sector trailer", HexOf(raw + 0x1FC, 4), "000055aa", __LINE__);
+	// (The checksum: the ones' complement of the dwords folded into 32 bits,
+	// so the whole sector's sum folds to all ones.)
+	unsigned long long sum = 0;
+	for (int i = 0; i < XL_SECTOR_SIZE; i += 4)
+		sum += (unsigned)(raw[i] | (raw[i + 1] << 8) | (raw[i + 2] << 16) | ((unsigned)raw[i + 3] << 24));
+	unsigned folded = (unsigned)sum + (unsigned)(sum >> 32);
+	if (folded < (unsigned)sum)
+		folded++;
+	CHECK(folded == 0xFFFFFFFF);
+	unsigned char back[XL_SECTOR_DATA];
+	CHECK(XlConfigSectorDecode(raw, back) && memcmp(back, data, sizeof(data)) == 0);
+	raw[100] ^= 1;
+	CHECK(!XlConfigSectorDecode(raw, back));
+	raw[100] ^= 1;
+	raw[4] = 0;   // (a version of 0)
+	CHECK(!XlConfigSectorDecode(raw, back));
+
+	// Records: signed and checked, with the hard disk's key and a memory
+	// unit's (a made-up hard disk key: nothing of a real console's).
+	unsigned char hdKey[16];
+	for (int i = 0; i < 16; i++)
+		hdKey[i] = (unsigned char)(0xA0 + i);
+	unsigned char user[XL_USER_SIZE];
+	MadeUpUser(user, 0x11, "Tester");
+	unsigned char record[XL_USER_SIZE];
+	memcpy(record, user, XL_USER_SIZE);
+	unsigned char iv[8] = {9, 8, 7, 6, 5, 4, 3, 2};
+	XlSignUserRecord(record, hdKey, iv);
+	CHECK(memcmp(record + XL_USER_KEY, user + XL_USER_KEY, 16) != 0);   // (encrypted)
+	CHECK(memcmp(record, user, XL_USER_KEY) == 0);
+	unsigned char check[XL_USER_SIZE];
+	memcpy(check, record, XL_USER_SIZE);
+	CHECK(XlVerifyUserRecord(check, hdKey, iv));
+	CHECK(memcmp(check + XL_USER_KEY, user + XL_USER_KEY, 16) == 0);   // (decrypted)
+	memcpy(check, record, XL_USER_SIZE);
+	unsigned char otherIv[8] = {9, 8, 7, 6, 5, 4, 3, 3};
+	CHECK(!XlVerifyUserRecord(check, hdKey, otherIv));
+	memcpy(check, record, XL_USER_SIZE);
+	CHECK(!XlVerifyUserRecord(check, NULL, NULL));
+	memcpy(check, record, XL_USER_SIZE);
+	check[XL_USER_GAMERTAG] ^= 1;
+	CHECK(!XlVerifyUserRecord(check, hdKey, iv));
+	// A memory unit's: readable on any console, and says where it is.
+	unsigned char muRecord[XL_USER_RECORD_SIZE];
+	XlMemoryUnitRecordFromUser(user, muRecord);
+	unsigned char fromUnit[XL_USER_SIZE];
+	CHECK(XlUserFromMemoryUnitRecord(muRecord, 1 * 2 + 1, fromUnit));
+	CHECK(memcmp(fromUnit + XL_USER_KEY, user + XL_USER_KEY, 16) == 0);
+	CHECK(fromUnit[XL_USER_OPTIONS + 3] == 0xB0 && fromUnit[XL_USER_OPTIONS] == 1);
+	unsigned char empty[XL_USER_RECORD_SIZE];
+	XlMemoryUnitRecordFromUser(NULL, empty);
+	CHECK(!XlUserFromMemoryUnitRecord(empty, 0, fromUnit));
+
+	// The hard disk's accounts.
+	CMemoryConfig config;
+	s_nextRandom = 1;
+	unsigned char users[XL_USERS_ON_HARD_DISK * XL_USER_SIZE];
+	CHECK(XlGetHardDiskUsers(&config, hdKey, users) == 0);
+	unsigned char second[XL_USER_SIZE];
+	MadeUpUser(second, 0x22, "Second");
+	CHECK(XlAddHardDiskUser(&config, hdKey, user, CountingRandom) == XL_S_OK);
+	CHECK(XlAddHardDiskUser(&config, hdKey, second, CountingRandom) == XL_S_OK);
+	CHECK(XlGetHardDiskUsers(&config, hdKey, users) == 2);
+	CHECK(memcmp(users, user, XL_USER_SIGNATURE) == 0);   // (read back with its signature)
+	CHECK(memcmp(users + XL_USER_SIZE, second, XL_USER_SIGNATURE) == 0);
+	// The index: used, then the IV each record was signed with.
+	unsigned char index[XL_SECTOR_DATA];
+	CHECK(XlLoadConfigSector(&config, XL_SECTOR_INDEX, index));
+	CheckStr("index", HexOf(index, 24), "01000000010203040506070801000000090a0b0c0d0e0f10", __LINE__);
+	CHECK(XlGetHardDiskUsers(&config, otherIv, users) == 0);   // (another console's key)
+	// The same account again replaces it, with a new IV.
+	strcpy((char *)user + XL_USER_GAMERTAG, "Renamed");
+	CHECK(XlAddHardDiskUser(&config, hdKey, user, CountingRandom) == XL_S_OK);
+	CHECK(XlGetHardDiskUsers(&config, hdKey, users) == 2);
+	CheckStr("replaced", std::string((char *)users + XL_USER_GAMERTAG), "Renamed", __LINE__);
+	XlLoadConfigSector(&config, XL_SECTOR_INDEX, index);
+	CheckStr("new iv", HexOf(index + 4, 8), "1112131415161718", __LINE__);
+	// Removing clears the index entry; the slot is used again.
+	CHECK(XlRemoveHardDiskUser(&config, hdKey, user) == XL_S_OK);
+	CHECK(XlRemoveHardDiskUser(&config, hdKey, user) == XL_E_NOT_FOUND);
+	CHECK(XlGetHardDiskUsers(&config, hdKey, users) == 1);
+	CHECK(memcmp(users, second, XL_USER_SIGNATURE) == 0);
+	for (int i = 0; i < 7; i++)
+	{
+		unsigned char more[XL_USER_SIZE];
+		MadeUpUser(more, (unsigned char)(0x30 + i), "More");
+		CHECK(XlAddHardDiskUser(&config, hdKey, more, CountingRandom) == XL_S_OK);
+	}
+	CHECK(XlGetHardDiskUsers(&config, hdKey, users) == 8);
+	CHECK(users[XL_USER_XUID] == 0x30);   // (in slot 0, which was freed)
+	unsigned char ninth[XL_USER_SIZE];
+	MadeUpUser(ninth, 0x40, "Ninth");
+	CHECK(XlAddHardDiskUser(&config, hdKey, ninth, CountingRandom) == XL_E_OUTOFMEMORY);
+	// A record gone bad frees its slot for a new account.
+	config.m_sectors[XL_SECTOR_FIRST_USER + 3][40] ^= 1;
+	CHECK(XlGetHardDiskUsers(&config, hdKey, users) == 7);
+	CHECK(XlAddHardDiskUser(&config, hdKey, ninth, CountingRandom) == XL_S_OK);
+	config.m_failWrites = true;
+	CHECK(XlAddHardDiskUser(&config, hdKey, second, CountingRandom) == XL_E_FAIL);
+	config.m_failWrites = false;
+
+	// The machine account (sector 1, the fixed IV).
+	unsigned char machine[XL_USER_SIZE];
+	CHECK(!XlLoadMachineAccount(&config, hdKey, machine));
+	MadeUpUser(user, 0x77, "");
+	memcpy(user + XL_USER_GAMERTAG, "123456789012", 12);
+	CHECK(XlSaveMachineAccount(&config, hdKey, user));
+	CHECK(XlLoadMachineAccount(&config, hdKey, machine));
+	CHECK(memcmp(machine, user, XL_USER_SIGNATURE) == 0);
+	CHECK(!XlLoadMachineAccount(&config, otherIv, machine));
+}
+
 int main()
 {
 	g_pSettings = CAppSettings::GetInstance();
@@ -606,6 +851,8 @@ int main()
 	TestFrameTime();
 	TestFatxNames();
 	TestXbePatching();
+	TestLiveCrypto();
+	TestLiveAccounts();
 	printf("unit_test: %d checks, %d failed\n", s_checks, s_failures);
 	return s_failures == 0 ? 0 : 1;
 }

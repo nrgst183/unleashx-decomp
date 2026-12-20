@@ -200,6 +200,11 @@ static BOOL UnpackMedia(const char *folder)
 			// An existing UXSplash.jpg is kept: it may be the user's own.
 			if (stricmp(entry.name, "UXSplash.jpg") == 0 && FileExists(file.c_str()))
 				continue;
+			// (Fix: made writable first. The release's own media zip
+			// unpacked its files read-only, and the original didn't
+			// clear that, so neither deleting nor unzipping over them
+			// worked: newer media never replaced the old.)
+			SetFileAttributesA(file.c_str(), FILE_ATTRIBUTE_NORMAL);
 			DeleteFileA(file.c_str());
 			// Quirk: the retry unzips "to memory" at the path string, with
 			// no room (length 0).

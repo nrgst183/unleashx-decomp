@@ -15,9 +15,11 @@ UI := src/ui/Language.cpp src/ui/MenuScan.cpp
 RENDER := src/render/Screen.cpp src/render/FontTable.cpp
 INPUT := src/input/Gamepad.cpp
 AUDIO := src/audio/SoundtrackDB.cpp
+# The Xbox Live account store (shared with the Xbox Live client).
+LIVE := src/live/XlCrypto.cpp src/live/XlAccounts.cpp
 
 # Everything above, plus stand-ins for what isn't decompiled yet.
-LIBS := $(COMMON) $(XML) $(SETTINGS) $(SYSTEM) $(NET) $(SKIN) $(UI) $(RENDER) $(INPUT) $(AUDIO)
+LIBS := $(COMMON) $(XML) $(SETTINGS) $(SYSTEM) $(NET) $(SKIN) $(UI) $(RENDER) $(INPUT) $(AUDIO) $(LIVE)
 STUBS := tests/stubs.cpp tests/todo_stubs.cpp tests/skin_stubs.cpp tests/fileio_host.cpp tests/ftpparse_host.cpp tests/ftplog_host.cpp
 HEADERS := $(wildcard src/*/*.h) src/ui/StringTable.inc
 

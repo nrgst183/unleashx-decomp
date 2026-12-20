@@ -25,6 +25,10 @@
 #include "../system/SystemInfo.h"
 #include "../ui/Menu.h"
 
+// The file and folder icons' size on screen (resource.xpr's File.png and
+// Folder.png; the textures themselves are larger).
+#define FILE_ICON_SIZE 16.0f
+
 BOOL g_bFolderListChanged = FALSE;
 
 // The panes' sounds (looked up by Init). 0x002761C8..0x002761D4
@@ -774,25 +778,23 @@ HRESULT IFileFolder::Init(CXBFont *font, int /*unused*/, int maxNameLength, IDir
 	m_fDateWidth = m_pFont->GetTextWidth(L"12/39/9999 12:59 AM");
 	m_pFont->SetScaleFactors(m_fFontScaleX, m_fFontScaleY);   // TODO: verify
 
-	// The icon column fits the larger icon.
-	D3DSURFACE_DESC desc;
+	// The icon column: 16 x 16 on screen, as the original's icons were.
+	// (Change: the original sized it from the textures; they're bigger now
+	// (64 x 64, for HD), and drawn at the same size.)
 	if (fileIcon != NULL)
 	{
 		fileIcon->AddRef();
 		m_pFileIcon = fileIcon;
-		fileIcon->GetLevelDesc(0, &desc);
-		m_fIconWidth = (float)desc.Width + 2.0f;
-		m_fIconHeight = (float)desc.Height;
 	}
 	if (folderIcon != NULL)
 	{
 		folderIcon->AddRef();
 		m_pFolderIcon = folderIcon;
-		folderIcon->GetLevelDesc(0, &desc);
-		if (m_fIconWidth < (float)desc.Width + 2.0f)
-			m_fIconWidth = (float)desc.Width + 2.0f;
-		if (m_fIconHeight < (float)desc.Height)
-			m_fIconHeight = (float)desc.Height;
+	}
+	if (fileIcon != NULL || folderIcon != NULL)
+	{
+		m_fIconWidth = FILE_ICON_SIZE + 2.0f;
+		m_fIconHeight = FILE_ICON_SIZE;
 	}
 	return S_OK;
 }

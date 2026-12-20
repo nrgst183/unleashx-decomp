@@ -1,0 +1,14 @@
+# Downloaded content on the saves screen
+# (tools/xemu_test.py tests/xemu/gamesaves_content.txt): made-up content in
+# the retail folders (TDATA\<title>\$C\<16-digit offering id>), with plain
+# and signed-header ContentMeta.xbx files, the older dotted folder name, and
+# a title with content but no saves, which is listed as a game of its own.
+wait 5000
+contentadd 4d530064 4D53006400000001 0 Map Pack One
+contentadd 4d530064 4D53006400000002 1 Map Pack Two
+contentadd 12340001 1234000100000001 1 Only Content
+contentadd 12340001 12340001.00000002 0 Old Style Folder
+contentadd 12340001 NotAnOffer 0 Not Content
+gamesaves
+savelist
+end

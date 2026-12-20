@@ -436,6 +436,21 @@
 			<File RelativePath="..\src\input\Gamepad.h"/>
 			<File RelativePath="..\src\input\XBInput.h"/>
 		</Filter>
+		<Filter Name="src\live">
+			<File RelativePath="..\src\live\XlAccounts.cpp">
+				<FileConfiguration Name="Release|Xbox">
+					<Tool Name="VCCLCompilerTool" ObjectFile="$(IntDir)/src_live_XlAccounts.obj"/>
+				</FileConfiguration>
+			</File>
+			<File RelativePath="..\src\live\XlCrypto.cpp">
+				<FileConfiguration Name="Release|Xbox">
+					<Tool Name="VCCLCompilerTool" ObjectFile="$(IntDir)/src_live_XlCrypto.obj"/>
+				</FileConfiguration>
+			</File>
+			<File RelativePath="..\src\live\XlAccounts.h"/>
+			<File RelativePath="..\src\live\XlCrypto.h"/>
+			<File RelativePath="..\src\live\XlTypes.h"/>
+		</Filter>
 		<Filter Name="src\media">
 			<File RelativePath="..\src\media\WMVideoPlayer.cpp">
 				<FileConfiguration Name="Release|Xbox">

@@ -28,3 +28,33 @@ Not from here:
   `../xbox/IoSupport.cpp`.
 * **The XDK's sample framework** (CXBFont, CXBApplicationEx, XBInput, ...)
   is UnleashX's own modified copy, reconstructed in `../src/xdk/`.
+
+## Artwork
+
+* **Icons:** the Control Panel's page icons (`CtlPanel.xpr`) and the
+  file and folder icons (`File.png`, `Folder.png` in `resource.xpr`), both
+  in `assets/media.zip`, are from marchmountain's Windows XP High
+  Resolution Icon Pack (release 02, the PNGs), redrawn XP icons released
+  as CC0 (public domain): https://github.com/marchmountain/-Windows-XP-High-Resolution-Icon-Pack.
+  Made from the pack's 1024 x 1024 PNGs with `tools/xprtex.py replace`, at
+  128 x 128 (the Control Panel, drawn at 32 and as the panel's
+  background) and 64 x 64 (file and folder, drawn at 16):
+
+  | Texture | Pack icon |
+  |---|---|
+  | AutoLaunch | DVD |
+  | DashUpdate | Windows Update |
+  | DateTime | Date and Time |
+  | Display | Display Properties |
+  | HDD | Local Disk |
+  | Internet | Internet Options |
+  | Music | Audio Devices |
+  | Network | Network Connection |
+  | ScreenAdjust | Display Adaptor |
+  | ShortCut | Taskbar and Start Menu |
+  | System | System Properties |
+  | File.png | Generic Document |
+  | Folder.png | Folder Closed |
+
+  The other textures (the checkboxes, arrows, keyboard key and the 3D
+  scene's) are the release's.

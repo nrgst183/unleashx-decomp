@@ -315,6 +315,12 @@
     <ClCompile Include="..\src\input\Gamepad.cpp">
       <ObjectFileName>$(IntDir)src_input_Gamepad.obj</ObjectFileName>
     </ClCompile>
+    <ClCompile Include="..\src\live\XlAccounts.cpp">
+      <ObjectFileName>$(IntDir)src_live_XlAccounts.obj</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\src\live\XlCrypto.cpp">
+      <ObjectFileName>$(IntDir)src_live_XlCrypto.obj</ObjectFileName>
+    </ClCompile>
     <ClCompile Include="..\src\media\WMVideoPlayer.cpp">
       <ObjectFileName>$(IntDir)src_media_WMVideoPlayer.obj</ObjectFileName>
     </ClCompile>
@@ -1121,6 +1127,9 @@
     <ClInclude Include="..\src\filemgr\Viewers.h" />
     <ClInclude Include="..\src\input\Gamepad.h" />
     <ClInclude Include="..\src\input\XBInput.h" />
+    <ClInclude Include="..\src\live\XlAccounts.h" />
+    <ClInclude Include="..\src\live\XlCrypto.h" />
+    <ClInclude Include="..\src\live\XlTypes.h" />
     <ClInclude Include="..\src\media\WMVideoPlayer.h" />
     <ClInclude Include="..\src\musicplayer\AudioGUI.h" />
     <ClInclude Include="..\src\musicplayer\SongList.h" />

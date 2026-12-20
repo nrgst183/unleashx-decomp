@@ -41,6 +41,8 @@
 //                               (title id "live": the drive's Xbox Live accounts;
 //                               "music": the hard disk's soundtracks)
 //   soundtrack <songs> <name>   a made-up soundtrack on the hard disk
+//   contentadd <title id> <offer folder> <signed 0|1> <name>
+//                               made-up downloaded content on the hard disk
 //   rename <name>               rename the selected soundtrack
 //   liveaccounts                the Xbox Live accounts on the hard disk and units
 //   liveadd <gamertag> [p1 p2 p3 p4]
@@ -502,8 +504,13 @@ int TestScriptFrame()
 				for (int i = 0; i < 4; i++)
 					account.passcode[i] = (BYTE)presses[i];
 			}
-			for (size_t i = 0; i < sizeof(account.reserved); i++)
-				account.reserved[i] = (BYTE)(i * 7 + 1);
+			// The rest as an account has it: domain (+0x24), realm (+0x38),
+			// a made-up key (+0x50) and a time (+0x60).
+			strcpy((char *)account.reserved, "xbox.com");
+			strcpy((char *)account.reserved + 0x14, "PASSPORT.NET");
+			for (int i = 0; i < 16; i++)
+				account.reserved[0x2C + i] = (BYTE)(i * 7 + 1);
+			account.reserved[0x3C] = 1;
 			HRESULT hr = WriteHardDiskLiveAccount(&account);
 			TestLog("liveadd %s: 0x%08lx", rest.c_str(), (unsigned long)hr);
 			if (FAILED(hr))
@@ -850,6 +857,50 @@ int TestScriptFrame()
 			{
 				TestLog("  message shown (closed by the test)");
 				saves->m_bMessageShown = FALSE;
+			}
+			Next();
+			continue;
+		}
+		if (command == "contentadd")
+		{
+			// contentadd <title id> <offer folder> <signed 0|1> <name>:
+			// made-up downloaded content on the hard disk, its
+			// ContentMeta.xbx plain UTF-16 or, signed, after a header
+			// whose +0x34 has the text's offset (as XAPI reads it).
+			char title[16] = "", offer[32] = "", name[64] = "";
+			int sign = 0;
+			sscanf(rest.c_str(), "%15s %31s %d %63[^\n]", title, offer, &sign, name);
+			std::string folder;
+			StrFormat(folder, "E:\\TDATA\\%s", title);
+			CreateDirectoryA(folder.c_str(), NULL);
+			folder += "\\$C";
+			CreateDirectoryA(folder.c_str(), NULL);
+			folder = folder + "\\" + offer;
+			CreateDirectoryA(folder.c_str(), NULL);
+			std::string text = std::string("[Default]\r\nName=") + name + "\r\n";
+			std::string bytes;
+			size_t textAt = sign ? 0x100 : 0;
+			bytes.assign(textAt, '\0');
+			if (sign)
+			{
+				bytes[0x34] = (char)(textAt & 0xFF);
+				bytes[0x35] = (char)((textAt >> 8) & 0xFF);
+			}
+			bytes += "\xFF\xFE";
+			for (size_t i = 0; i < text.size(); i++)
+			{
+				bytes += text[i];
+				bytes += '\0';
+			}
+			FILE *fp = fopen((folder + "\\ContentMeta.xbx").c_str(), "wb");
+			BOOL ok = fp != NULL && fwrite(bytes.data(), 1, bytes.size(), fp) == bytes.size();
+			if (fp != NULL)
+				fclose(fp);
+			TestLog("contentadd %s %s %s: %s", title, offer, name, ok ? "done" : "FAILED");
+			if (!ok)
+			{
+				Fail("couldn't make the content");
+				return 0;
 			}
 			Next();
 			continue;
